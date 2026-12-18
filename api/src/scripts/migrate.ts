@@ -27,6 +27,6 @@ export async function migrar(silencioso = false) {
   }
 }
 
-if (process.argv[1]?.endsWith('migrate.ts')) {
+if (/migrate\.[tj]s$/.test(process.argv[1] ?? '')) {
   migrar().then(() => pool.end(), (e) => { console.error(e); process.exit(1); });
 }

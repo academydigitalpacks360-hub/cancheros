@@ -1,5 +1,7 @@
 /** Dirección de la API. Se configura con VITE_API_URL al construir el panel. */
-export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3000';
+const url = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+// Render entrega solo el dominio (cancha-ya-api.onrender.com): le ponemos https://.
+export const API_URL = /^https?:\/\//.test(url) ? url : `https://${url}`;
 
 const CLAVE = 'cancha-ya.panel.token';
 

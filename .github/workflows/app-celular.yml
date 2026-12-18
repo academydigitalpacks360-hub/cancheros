@@ -1,0 +1,44 @@
+# Crea la app instalable con Expo (EAS Build). Se lanza a mano desde GitHub:
+# pestaña Actions > "App para el celular" > Run workflow.
+# Necesita el secreto EXPO_TOKEN (Settings > Secrets and variables > Actions).
+name: App para el celular
+
+on:
+  workflow_dispatch:
+    inputs:
+      plataforma:
+        description: android (APK para instalar directo) o ios (requiere cuenta de Apple)
+        type: choice
+        options: [android, ios]
+        default: android
+      api_url:
+        description: Dirección del servidor publicado
+        default: https://cancha-ya-api.onrender.com
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - run: npm ci
+      - name: Usar la dirección del servidor
+        run: |
+          jq --arg url "$API_URL" '.build.preview.env.EXPO_PUBLIC_API_URL = $url | .build.production.env.EXPO_PUBLIC_API_URL = $url' eas.json > eas.tmp && mv eas.tmp eas.json
+        env:
+          API_URL: ${{ inputs.api_url }}
+      - name: Vincular el proyecto en Expo (lo crea la primera vez)
+        run: eas init --non-interactive --force
+      - name: Crear la app
+        run: eas build --platform ${{ inputs.plataforma }} --profile preview --non-interactive --no-wait

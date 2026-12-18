@@ -1,0 +1,55 @@
+# Publicación en Render (https://render.com) para PRUEBAS: base de datos, API y panel.
+# En Render: New > Blueprint > elegir este repositorio. Render lee este archivo y crea todo.
+databases:
+  - name: cancha-ya-db
+    databaseName: canchaya
+    user: canchaya
+    plan: free
+    postgresMajorVersion: "16"
+
+services:
+  - type: web
+    name: cancha-ya-api
+    runtime: node
+    plan: free
+    rootDir: api
+    buildCommand: npm ci --include=dev && npm run build
+    # Aplica migraciones (y datos de ejemplo en modo pruebas) y arranca.
+    startCommand: npm start
+    healthCheckPath: /salud
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      # Código de entrada en pantalla y pagos simulados. Quitar antes del lanzamiento.
+      - key: MODO_PRUEBAS
+        value: "1"
+      - key: PASARELA
+        value: simulado
+      - key: DATABASE_URL
+        fromDatabase:
+          name: cancha-ya-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: WEBHOOK_SECRET
+        generateValue: true
+      - key: CORS_ORIGIN
+        fromService:
+          type: web
+          name: cancha-ya-panel
+          property: host
+
+  - type: web
+    name: cancha-ya-panel
+    runtime: static
+    rootDir: panel
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_API_URL
+        fromService:
+          type: web
+          name: cancha-ya-api
+          property: host

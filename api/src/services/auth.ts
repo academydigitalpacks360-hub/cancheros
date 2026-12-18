@@ -30,7 +30,7 @@ export async function solicitarOtp(telefono: string) {
     [telefono, hash(telefono, codigo), config.otpMinutos],
   );
   await mensajeria.sms(telefono, `Tu código de Cancha Ya es ${codigo}`);
-  return config.env === 'production' ? {} : { codigo_dev: codigo };
+  return config.env === 'production' && !config.modoPruebas ? {} : { codigo_dev: codigo };
 }
 
 /** Verifica el código; crea la cuenta si es la primera vez. Devuelve un token JWT. */

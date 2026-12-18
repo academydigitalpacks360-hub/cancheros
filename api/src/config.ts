@@ -1,6 +1,13 @@
 const env = process.env.NODE_ENV ?? 'development';
 const e = (k: string) => process.env[k] ?? '';
 
+/**
+ * Modo pruebas: para una versión publicada que usan solo los testers. Muestra el código
+ * de entrada en pantalla (sin SMS) y permite la pasarela simulada. NUNCA en el lanzamiento:
+ * con él, cualquiera puede entrar con cualquier número.
+ */
+const modoPruebas = process.env.MODO_PRUEBAS === '1';
+
 /** Pasarela activa: simulado | mercadopago | wompi. */
 const pasarela = (process.env.PASARELA ?? 'simulado') as 'simulado' | 'mercadopago' | 'wompi';
 
@@ -12,7 +19,7 @@ const requeridas: Record<string, string[]> = {
 if (!(pasarela in requeridas)) throw new Error(`PASARELA desconocida: ${pasarela}`);
 
 if (env === 'production') {
-  if (pasarela === 'simulado') throw new Error('En producción hay que elegir una pasarela real (PASARELA=mercadopago o wompi)');
+  if (pasarela === 'simulado' && !modoPruebas) throw new Error('En producción hay que elegir una pasarela real (PASARELA=mercadopago o wompi)');
   for (const k of ['DATABASE_URL', 'JWT_SECRET', ...requeridas[pasarela]]) {
     if (!process.env[k]) throw new Error(`Falta la variable de entorno ${k}`);
   }
@@ -22,6 +29,7 @@ export const config = {
   env,
   port: Number(process.env.PORT ?? 3000),
   databaseUrl: process.env.DATABASE_URL ?? 'postgres://canchaya:canchaya@localhost:5432/canchaya',
+  modoPruebas,
   jwtSecret: process.env.JWT_SECRET ?? 'solo-para-desarrollo',
   pasarela,
   /** URL pública de esta API (la pasarela le manda los avisos de pago). */

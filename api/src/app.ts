@@ -8,6 +8,9 @@ import { rutasDueno } from './routes/dueno.js';
 import { rutasJugador } from './routes/jugador.js';
 import { rutasPublicas } from './routes/publico.js';
 
+/** Render entrega solo el dominio (cancha-ya-panel.onrender.com); el navegador manda https://. */
+const conProtocolo = (o: string) => (/^https?:\/\//.test(o.trim()) ? o.trim() : `https://${o.trim()}`);
+
 export function crearApp() {
   const app = Fastify({ logger: config.env === 'development' ? { level: 'info' } : config.env !== 'test' });
 
@@ -27,7 +30,7 @@ export function crearApp() {
   });
 
   // La app móvil no necesita CORS; la versión web de la app y el panel sí.
-  app.register(cors, { origin: process.env.CORS_ORIGIN?.split(',') ?? true, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] });
+  app.register(cors, { origin: process.env.CORS_ORIGIN?.split(',').map(conProtocolo) ?? true, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] });
 
   app.get('/salud', async () => ({ ok: true }));
   app.register(rutasPublicas);

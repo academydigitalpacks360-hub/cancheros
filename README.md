@@ -68,6 +68,10 @@ La regla de que **dos reservas nunca se cruzan** la garantiza la base de datos, 
 
 Todos los errores responden `{ error, mensaje }` con un mensaje en español listo para mostrar en la app.
 
+## Publicar para pruebas
+
+Guía paso a paso (sin terminal) en [PUBLICAR.md](PUBLICAR.md): servidor y panel en Render (`render.yaml`), app con Expo (`app/eas.json` y la acción *App para el celular*). La variable `MODO_PRUEBAS=1` muestra el código de entrada en pantalla y permite pagos simulados; nunca debe estar activa en el lanzamiento.
+
 ## Pagos
 
 Las pasarelas están en `api/src/services/pasarelas/`. Todas cumplen la misma interfaz (`tipos.ts`), y la activa se elige con la variable `PASARELA`:

@@ -27,7 +27,7 @@ export function crearApp() {
   });
 
   // La app móvil no necesita CORS; la versión web de la app y el panel sí.
-  app.register(cors, { origin: process.env.CORS_ORIGIN?.split(',') ?? true, methods: ['GET', 'POST', 'PUT', 'DELETE'] });
+  app.register(cors, { origin: process.env.CORS_ORIGIN?.split(',') ?? true, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] });
 
   app.get('/salud', async () => ({ ok: true }));
   app.register(rutasPublicas);

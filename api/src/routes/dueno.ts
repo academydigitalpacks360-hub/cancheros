@@ -19,10 +19,23 @@ async function duenoDeComplejo(usuarioId: string, complejoId: string) {
   if (rows[0].dueno_id !== usuarioId) throw prohibido();
 }
 
+/**
+ * UPDATE con solo los campos enviados. Los nombres de columna vienen de un esquema
+ * zod fijo (nunca del usuario), así que es seguro ponerlos en el SQL.
+ */
+async function actualizar(tabla: 'complejos' | 'canchas', id: string, campos: Record<string, unknown>) {
+  const claves = Object.keys(campos).filter((k) => campos[k] !== undefined);
+  if (!claves.length) return;
+  await pool.query(
+    `update ${tabla} set ${claves.map((c, i) => `${c} = $${i + 2}`).join(', ')} where id = $1`,
+    [id, ...claves.map((c) => campos[c])],
+  );
+}
+
 /** Franjas del día con quién reservó cada una. */
 const AGENDA_SQL = `
   select ca.id as cancha_id, ca.nombre as cancha, ca.tipo, d.inicio, d.fin, d.estado, d.precio_lista,
-         d.descuento_pct, d.precio, r.id as reserva_id, r.codigo, r.origen, r.pagado, r.precio_total,
+         d.descuento_pct, d.precio, d.oferta_id, r.id as reserva_id, r.codigo, r.origen, r.pagado, r.precio_total,
          coalesce(nullif(u.nombre, ''), r.nombre_contacto) as cliente, co.comision_pct
     from canchas ca join complejos co on co.id = ca.complejo_id
     cross join lateral disponibilidad(ca.id, coalesce($2::date, (now() at time zone co.zona_horaria)::date)) d
@@ -60,12 +73,74 @@ export async function rutasDueno(app: FastifyInstance) {
 
   app.get('/dueno/complejos', async (req) => {
     const { rows } = await pool.query(
-      `select co.id, co.nombre, co.aprobado, co.activo,
+      `select co.id, co.nombre, co.direccion, co.ciudad, co.telefono, co.aprobado, co.activo,
+              co.anticipo_pct, co.cancelacion_gratis_horas, co.comision_pct,
               (select count(*) from canchas ca where ca.complejo_id = co.id) as canchas
          from complejos co where co.dueno_id = $1 order by co.creado_en`,
       [req.usuarioId],
     );
     return { complejos: rows };
+  });
+
+  /** Ajustes que el dueño puede cambiar. La comisión y la aprobación no están aquí: son del admin. */
+  app.patch('/dueno/complejos/:id', async (req) => {
+    const { id } = uuid.parse(req.params);
+    await duenoDeComplejo(req.usuarioId, id);
+    const b = z
+      .object({
+        nombre: z.string().min(2).max(80),
+        direccion: z.string().min(3),
+        telefono: z.string().max(20).nullable(),
+        anticipo_pct: z.number().int().min(0).max(100),
+        cancelacion_gratis_horas: z.number().int().min(0).max(72),
+      })
+      .partial()
+      .strip()
+      .parse(req.body);
+    await actualizar('complejos', id, b);
+    const { rows } = await pool.query(
+      `select id, nombre, direccion, ciudad, telefono, aprobado, anticipo_pct, cancelacion_gratis_horas, comision_pct
+         from complejos where id = $1`,
+      [id],
+    );
+    return rows[0];
+  });
+
+  /** Canchas del complejo con sus horarios de apertura. */
+  app.get('/dueno/complejos/:id/canchas', async (req) => {
+    const { id } = uuid.parse(req.params);
+    await duenoDeComplejo(req.usuarioId, id);
+    const { rows } = await pool.query(
+      `select ca.id, ca.nombre, ca.tipo, ca.techada, ca.precio_hora, ca.duracion_min, ca.activa,
+              coalesce((select jsonb_agg(jsonb_build_object('dia_semana', h.dia_semana, 'abre', to_char(h.abre, 'HH24:MI'),
+                                                            'cierra', to_char(h.cierra, 'HH24:MI')) order by h.dia_semana)
+                          from horarios_apertura h where h.cancha_id = ca.id), '[]') as horarios
+         from canchas ca where ca.complejo_id = $1 order by ca.nombre`,
+      [id],
+    );
+    return { canchas: rows };
+  });
+
+  app.patch('/dueno/canchas/:id', async (req) => {
+    const { id } = uuid.parse(req.params);
+    await duenoDeCancha(pool, req.usuarioId, id);
+    const b = z
+      .object({
+        nombre: z.string().min(1).max(40),
+        tipo: z.enum(['F5', 'F6', 'F7', 'F8', 'F9', 'F11']),
+        techada: z.boolean(),
+        precio_hora: z.number().int().positive(),
+        activa: z.boolean(),
+      })
+      .partial()
+      .strip()
+      .parse(req.body);
+    await actualizar('canchas', id, b);
+    const { rows } = await pool.query(
+      `select id, nombre, tipo, techada, precio_hora, duracion_min, activa from canchas where id = $1`,
+      [id],
+    );
+    return rows[0];
   });
 
   app.post('/complejos/:id/canchas', async (req, reply) => {
@@ -119,7 +194,7 @@ export async function rutasDueno(app: FastifyInstance) {
     for (const f of rows) {
       if (!canchas.has(f.cancha_id)) canchas.set(f.cancha_id, { id: f.cancha_id, nombre: f.cancha, tipo: f.tipo, franjas: [] });
       canchas.get(f.cancha_id)!.franjas.push({
-        inicio: f.inicio, fin: f.fin, estado: f.estado, precio: f.precio, descuento_pct: f.descuento_pct,
+        inicio: f.inicio, fin: f.fin, estado: f.estado, precio: f.precio, descuento_pct: f.descuento_pct, oferta_id: f.oferta_id,
         reserva: f.reserva_id ? { id: f.reserva_id, codigo: f.codigo, origen: f.origen, cliente: f.cliente, pagado: f.pagado } : null,
       });
     }

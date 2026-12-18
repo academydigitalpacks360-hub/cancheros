@@ -249,6 +249,35 @@ describe('Cancha Ya API', () => {
     assert.equal(s.body.neto, s.body.ingresos - s.body.comision);
   });
 
+  test('el dueño edita el complejo y sus canchas', async () => {
+    const co = await api('PATCH', `/dueno/complejos/${complejoId}`, dueno.token, { anticipo_pct: 50, telefono: '+573001112233' });
+    assert.equal(co.status, 200);
+    assert.equal(co.body.anticipo_pct, 50);
+    assert.equal((await api('PATCH', `/dueno/complejos/${complejoId}`, jugador.token, { anticipo_pct: 0 })).status, 403);
+    // La comisión no la puede cambiar el dueño: el campo se ignora.
+    assert.equal((await api('PATCH', `/dueno/complejos/${complejoId}`, dueno.token, { comision_pct: 0 })).body.comision_pct, 10);
+
+    const lista = await api('GET', `/dueno/complejos/${complejoId}/canchas`, dueno.token);
+    assert.equal(lista.body.canchas.length, 1);
+    assert.equal(lista.body.canchas[0].horarios.length, 7);
+    assert.deepEqual(lista.body.canchas[0].horarios[0], { dia_semana: 0, abre: '08:00', cierra: '00:00' });
+
+    const ca = await api('PATCH', `/dueno/canchas/${canchaId}`, dueno.token, { precio_hora: 95000 });
+    assert.equal(ca.body.precio_hora, 95000);
+    const d = await api('GET', `/canchas/${canchaId}/disponibilidad?fecha=${manana}`);
+    assert.ok(d.body.franjas.some((f: { estado: string; precio: number }) => f.estado === 'libre' && f.precio === 95000));
+    assert.equal((await api('PATCH', `/dueno/canchas/${canchaId}`, jugador.token, { precio_hora: 1 })).status, 403);
+
+    const flash = await api('POST', `/dueno/canchas/${canchaId}/relampago`, dueno.token, { inicio: a(8), descuento_pct: 20 });
+    assert.equal(flash.status, 201);
+    const ag = await api('GET', `/dueno/complejos/${complejoId}/agenda?fecha=${manana}`, dueno.token);
+    const f8 = ag.body.canchas[0].franjas.find((f: { inicio: string }) => f.inicio === new Date(a(8)).toISOString());
+    assert.equal(f8.oferta_id, flash.body.oferta_id);
+    assert.equal((await api('DELETE', `/dueno/ofertas/${f8.oferta_id}`, dueno.token)).status, 200);
+    await api('PATCH', `/dueno/complejos/${complejoId}`, dueno.token, { anticipo_pct: 30 });
+    await api('PATCH', `/dueno/canchas/${canchaId}`, dueno.token, { precio_hora: 90000 });
+  });
+
   test('mis reservas', async () => {
     const m = await api('GET', '/me/reservas', jugador.token);
     assert.ok(m.body.reservas.length >= 3);

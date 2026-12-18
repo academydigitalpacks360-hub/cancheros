@@ -1,7 +1,7 @@
 import { config } from '../config.js';
 import { pool, tx, type Cliente } from '../db.js';
 import { AppError, esCruce, horarioOcupado, noEncontrado, prohibido } from '../errores.js';
-import { proveedor } from './proveedorPagos.js';
+import { pasarela, type ResultadoPago } from './pasarelas/index.js';
 
 const redondear100 = (n: number) => Math.ceil(n / 100) * 100;
 
@@ -108,8 +108,13 @@ export async function soltar(usuarioId: string, reservaId: string) {
   return verReserva(reservaId);
 }
 
-export async function pagar(usuarioId: string, reservaId: string, modo: 'anticipo' | 'total', metodo: string) {
-  const pago = await tx(async (c) => {
+/**
+ * Empieza el pago de un apartado. Con la pasarela simulada el jugador elige el método en
+ * la app; con Mercado Pago o Wompi lo elige en la página de la pasarela (`metodo` vacío).
+ */
+export async function pagar(usuarioId: string, reservaId: string, modo: 'anticipo' | 'total', metodo?: string) {
+  const pas = pasarela();
+  const { pago, expiraEn } = await tx(async (c) => {
     const { rows } = await c.query(`select * from reservas where id = $1 for update`, [reservaId]);
     const r = rows[0];
     if (!r || r.jugador_id !== usuarioId) throw noEncontrado('La reserva');
@@ -121,14 +126,28 @@ export async function pagar(usuarioId: string, reservaId: string, modo: 'anticip
     const p = await c.query(
       `insert into pagos (reserva_id, usuario_id, tipo, monto, metodo, proveedor)
        values ($1, $2, $3, $4, $5, $6) returning id, monto`,
-      [r.id, usuarioId, monto === r.precio_total ? 'total' : 'anticipo', monto, metodo, proveedor.nombre],
+      [r.id, usuarioId, monto === r.precio_total ? 'total' : 'anticipo', monto, metodo ?? 'pasarela', pas.nombre],
     );
-    return p.rows[0] as { id: string; monto: number };
+    return { pago: p.rows[0] as { id: string; monto: number }, expiraEn: new Date(r.expira_en) };
   });
 
-  const cobro = await proveedor.crearCobro({ pagoId: pago.id, monto: pago.monto, metodo, descripcion: `Reserva ${reservaId}` });
-  await pool.query(`update pagos set proveedor_ref = $2 where id = $1`, [pago.id, cobro.ref]);
-  if (cobro.aprobado) await confirmarPago(cobro.ref);
+  let cobro;
+  try {
+    cobro = await pas.crearCobro({
+      pagoId: pago.id,
+      monto: pago.monto,
+      metodo: metodo ?? '',
+      descripcion: `Reserva de cancha ${reservaId.slice(0, 8)}`,
+      expiraEn,
+    });
+  } catch (e) {
+    console.error('[pagos] no se pudo crear el cobro', e);
+    await pool.query(`update pagos set estado = 'rechazado', nota = 'No se pudo crear el cobro', actualizado_en = now() where id = $1`, [pago.id]);
+    throw new AppError(502, 'pasarela_caida', 'No pudimos conectar con la pasarela de pagos. Intenta de nuevo en un momento.');
+  }
+  if (cobro.aprobado && cobro.refPasarela) {
+    await confirmarPago({ pagoId: pago.id, refPasarela: cobro.refPasarela, estado: 'aprobado', monto: pago.monto });
+  }
 
   return {
     pago: { id: pago.id, monto: pago.monto, estado: cobro.aprobado ? 'aprobado' : 'pendiente', checkout_url: cobro.checkoutUrl },
@@ -136,21 +155,53 @@ export async function pagar(usuarioId: string, reservaId: string, modo: 'anticip
   };
 }
 
+/** Aplica lo que dice la pasarela sobre un pago (llega por webhook). */
+export async function aplicarResultado(res: ResultadoPago) {
+  if (res.estado === 'aprobado') return confirmarPago(res);
+  if (res.estado === 'rechazado') {
+    // Solo si sigue pendiente: en Mercado Pago el jugador puede reintentar y aprobar después.
+    await pool.query(
+      `update pagos set estado = 'rechazado', actualizado_en = now() where id = $1 and proveedor = $2 and estado = 'pendiente'`,
+      [res.pagoId, pasarela().nombre],
+    );
+  }
+}
+
 /**
  * Marca un pago como aprobado y confirma la reserva. Es idempotente: si la pasarela
- * manda el mismo webhook dos veces, no pasa nada. Si el pago llega cuando el apartado
+ * manda el mismo aviso dos veces, no pasa nada. Si el pago llega cuando el apartado
  * ya venció y otro jugador tomó el horario, devuelve el dinero.
  */
-export async function confirmarPago(ref: string) {
+export async function confirmarPago(res: ResultadoPago) {
   const aDevolver = await tx(async (c) => {
-    const { rows } = await c.query(
-      `select * from pagos where proveedor = $1 and proveedor_ref = $2 for update`,
-      [proveedor.nombre, ref],
-    );
+    const { rows } = await c.query(`select * from pagos where id = $1 and proveedor = $2 for update`, [res.pagoId, pasarela().nombre]);
     const p = rows[0];
-    if (!p) throw noEncontrado('El pago');
-    if (p.estado !== 'pendiente') return null;
-    await c.query(`update pagos set estado = 'aprobado', actualizado_en = now() where id = $1`, [p.id]);
+    if (!p) {
+      console.warn(`[pagos] aviso de un pago que no conocemos: ${res.pagoId}`);
+      return null;
+    }
+    if (p.estado === 'aprobado' && p.proveedor_ref === res.refPasarela) return null; // aviso repetido
+    if (p.estado !== 'pendiente' && p.estado !== 'rechazado') {
+      if (p.proveedor_ref === res.refPasarela) return null;
+      // El jugador pagó dos veces el mismo cobro (pasa con reintentos): se devuelve el segundo.
+      const dup = await c.query(
+        `insert into pagos (reserva_id, usuario_id, tipo, monto, metodo, proveedor, proveedor_ref, estado, nota)
+         values ($1, $2, $3, $4, $5, $6, $7, 'aprobado', 'Pago duplicado') on conflict do nothing returning id`,
+        [p.reserva_id, p.usuario_id, p.tipo, res.monto, res.metodo ?? p.metodo, p.proveedor, res.refPasarela],
+      );
+      if (!dup.rows[0]) return null;
+      await c.query(`update reservas set pagado = pagado + $2 where id = $1`, [p.reserva_id, res.monto]);
+      return dup.rows[0].id as string;
+    }
+    if (res.monto < p.monto) {
+      console.error(`[pagos] el pago ${p.id} llegó por ${res.monto} y se esperaban ${p.monto}`);
+      await c.query(`update pagos set nota = $2 where id = $1`, [p.id, `La pasarela reportó ${res.monto}, se esperaban ${p.monto}`]);
+      return null;
+    }
+    await c.query(
+      `update pagos set estado = 'aprobado', proveedor_ref = $2, metodo = coalesce($3, metodo), actualizado_en = now() where id = $1`,
+      [p.id, res.refPasarela, res.metodo ?? null],
+    );
     const r = (await c.query(`select * from reservas where id = $1 for update`, [p.reserva_id])).rows[0];
 
     if (r.estado === 'confirmada') {
@@ -181,23 +232,50 @@ export async function confirmarPago(ref: string) {
   if (aDevolver) await reembolsarPago(aDevolver);
 }
 
-/** Devuelve un pago aprobado. Seguro ante llamadas repetidas. */
+/**
+ * Devuelve un pago aprobado. Seguro ante llamadas repetidas. Si la pasarela no permite
+ * devolverlo por API (o falla), queda en 'reembolso_pendiente' para que un administrador
+ * lo haga a mano. Devuelve el monto que se le debe al jugador.
+ */
 export async function reembolsarPago(pagoId: string) {
   const { rows } = await pool.query(
-    `update pagos set estado = 'reembolsado', actualizado_en = now()
+    `update pagos set estado = 'reembolso_pendiente', actualizado_en = now()
       where id = $1 and estado = 'aprobado' and tipo <> 'reembolso' returning *`,
     [pagoId],
   );
   const p = rows[0];
   if (!p) return 0;
-  const r = await proveedor.reembolsar({ ref: p.proveedor_ref, monto: p.monto });
-  await pool.query(
-    `insert into pagos (reserva_id, usuario_id, tipo, monto, metodo, proveedor, proveedor_ref, estado, pago_origen_id)
-     values ($1, $2, 'reembolso', $3, $4, $5, $6, 'aprobado', $7)`,
-    [p.reserva_id, p.usuario_id, p.monto, p.metodo, p.proveedor, r.ref, p.id],
-  );
-  await pool.query(`update reservas set pagado = greatest(pagado - $2, 0) where id = $1`, [p.reserva_id, p.monto]);
+  const pas = pasarela();
+  try {
+    if (p.proveedor !== pas.nombre) throw new Error(`El pago se hizo con ${p.proveedor} y ahora la pasarela es ${pas.nombre}`);
+    const r = await pas.reembolsar({ pagoId: p.id, refPasarela: p.proveedor_ref, monto: p.monto, metodo: p.metodo });
+    if (r.estado === 'hecho') await finalizarReembolso(p.id, r.ref);
+    else await pool.query(`update pagos set nota = $2 where id = $1`, [p.id, r.motivo]);
+  } catch (e) {
+    console.error(`[pagos] no se pudo devolver el pago ${p.id}`, e);
+    await pool.query(`update pagos set nota = $2 where id = $1`, [p.id, `Error al devolver: ${(e as Error).message}`.slice(0, 500)]);
+  }
   return p.monto as number;
+}
+
+/** Registra que la devolución ya se hizo (por API o a mano desde el panel de la pasarela). */
+export async function finalizarReembolso(pagoId: string, ref: string) {
+  return tx(async (c) => {
+    const { rows } = await c.query(
+      `update pagos set estado = 'reembolsado', actualizado_en = now()
+        where id = $1 and estado = 'reembolso_pendiente' returning *`,
+      [pagoId],
+    );
+    const p = rows[0];
+    if (!p) return null;
+    await c.query(
+      `insert into pagos (reserva_id, usuario_id, tipo, monto, metodo, proveedor, proveedor_ref, estado, pago_origen_id)
+       values ($1, $2, 'reembolso', $3, $4, $5, $6, 'aprobado', $7)`,
+      [p.reserva_id, p.usuario_id, p.monto, p.metodo, p.proveedor, ref, p.id],
+    );
+    await c.query(`update reservas set pagado = greatest(pagado - $2, 0) where id = $1`, [p.reserva_id, p.monto]);
+    return p;
+  });
 }
 
 async function reembolsarTodo(reservaId: string) {

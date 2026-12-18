@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { pool } from '../db.js';
 import { AppError, noEncontrado } from '../errores.js';
 import { autenticar } from '../services/auth.js';
+import { metodosEnApp } from '../services/pasarelas/index.js';
 import { COLUMNAS_RESERVA, apartar, cancelarPorJugador, pagar, soltar, verReserva } from '../services/reservas.js';
 
 const uuid = z.object({ id: z.string().uuid() });
@@ -59,7 +60,12 @@ export async function rutasJugador(app: FastifyInstance) {
   /** Paso 2: pagar el anticipo o el total. */
   app.post('/reservas/:id/pagar', async (req) => {
     const { id } = uuid.parse(req.params);
-    const b = z.object({ modo: z.enum(['anticipo', 'total']), metodo: z.enum(['nequi', 'pse', 'tarjeta']) }).parse(req.body);
+    const metodos = metodosEnApp();
+    const b = z
+      .object({ modo: z.enum(['anticipo', 'total']), metodo: z.string().optional() })
+      .refine((x) => (metodos.length ? metodos.includes(x.metodo ?? '') : true), { message: 'Método de pago inválido', path: ['metodo'] })
+      .parse(req.body);
+    if (!metodos.length) b.metodo = undefined;
     return pagar(req.usuarioId, id, b.modo, b.metodo);
   });
 

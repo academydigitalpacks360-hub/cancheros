@@ -1,7 +1,19 @@
 const env = process.env.NODE_ENV ?? 'development';
+const e = (k: string) => process.env[k] ?? '';
+
+/** Pasarela activa: simulado | mercadopago | wompi. */
+const pasarela = (process.env.PASARELA ?? 'simulado') as 'simulado' | 'mercadopago' | 'wompi';
+
+const requeridas: Record<string, string[]> = {
+  simulado: [],
+  mercadopago: ['MP_ACCESS_TOKEN', 'MP_WEBHOOK_SECRET', 'API_URL_PUBLICA', 'URL_RETORNO_PAGO'],
+  wompi: ['WOMPI_PUBLIC_KEY', 'WOMPI_INTEGRITY_SECRET', 'WOMPI_EVENTS_SECRET', 'URL_RETORNO_PAGO'],
+};
+if (!(pasarela in requeridas)) throw new Error(`PASARELA desconocida: ${pasarela}`);
 
 if (env === 'production') {
-  for (const k of ['DATABASE_URL', 'JWT_SECRET', 'WEBHOOK_SECRET']) {
+  if (pasarela === 'simulado') throw new Error('En producción hay que elegir una pasarela real (PASARELA=mercadopago o wompi)');
+  for (const k of ['DATABASE_URL', 'JWT_SECRET', ...requeridas[pasarela]]) {
     if (!process.env[k]) throw new Error(`Falta la variable de entorno ${k}`);
   }
 }
@@ -11,7 +23,18 @@ export const config = {
   port: Number(process.env.PORT ?? 3000),
   databaseUrl: process.env.DATABASE_URL ?? 'postgres://canchaya:canchaya@localhost:5432/canchaya',
   jwtSecret: process.env.JWT_SECRET ?? 'solo-para-desarrollo',
-  webhookSecret: process.env.WEBHOOK_SECRET ?? 'webhook-solo-para-desarrollo',
+  pasarela,
+  /** URL pública de esta API (la pasarela le manda los avisos de pago). */
+  apiUrlPublica: e('API_URL_PUBLICA') || `http://localhost:${process.env.PORT ?? 3000}`,
+  /** Adónde vuelve el jugador cuando termina de pagar en la pasarela. */
+  urlRetornoPago: e('URL_RETORNO_PAGO') || 'canchaya://pago',
+  simulado: { secreto: process.env.WEBHOOK_SECRET ?? 'webhook-solo-para-desarrollo' },
+  mercadopago: { accessToken: e('MP_ACCESS_TOKEN'), webhookSecret: e('MP_WEBHOOK_SECRET') },
+  wompi: {
+    publicKey: e('WOMPI_PUBLIC_KEY'),
+    integritySecret: e('WOMPI_INTEGRITY_SECRET'),
+    eventsSecret: e('WOMPI_EVENTS_SECRET'),
+  },
   /** Minutos que se guarda una franja mientras el jugador paga. */
   apartadoMin: 10,
   /** Apartados sin pagar que puede tener un jugador a la vez (evita acaparar canchas). */

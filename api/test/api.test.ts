@@ -8,7 +8,13 @@ import { after, before, describe, test } from 'node:test';
 const { pool } = await import('../src/db.js');
 const { migrar } = await import('../src/scripts/migrate.js');
 const { crearApp } = await import('../src/app.js');
-const { firmar } = await import('../src/services/proveedorPagos.js');
+const { firmarSimulada, crearSimulada } = await import('../src/services/pasarelas/simulada.js');
+const { crearMercadoPago } = await import('../src/services/pasarelas/mercadopago.js');
+const { crearWompi } = await import('../src/services/pasarelas/wompi.js');
+const { usarPasarela } = await import('../src/services/pasarelas/index.js');
+const { createHash, createHmac } = await import('node:crypto');
+const SECRETO_SIM = 'webhook-solo-para-desarrollo';
+const firmar = (cuerpo: unknown) => firmarSimulada(SECRETO_SIM, cuerpo);
 const { mantenimiento } = await import('../src/services/reservas.js');
 
 const app = crearApp();
@@ -199,12 +205,13 @@ describe('Cancha Ya API', () => {
     const p = await api('POST', `/reservas/${r.body.id}/pagar`, jugador.token, { modo: 'anticipo', metodo: 'pse' });
     assert.equal(p.body.pago.estado, 'pendiente');
     assert.ok(p.body.pago.checkout_url);
-    const ref = `SIM-${p.body.pago.id}`;
-    const cuerpo = { ref, estado: 'aprobado' };
-    const malo = await app.inject({ method: 'POST', url: '/webhooks/pagos', payload: cuerpo, headers: { 'x-firma': 'falsa' } });
+    const cuerpo = { pago_id: p.body.pago.id, estado: 'aprobado', monto: 27000 };
+    const malo = await app.inject({ method: 'POST', url: '/webhooks/pagos/simulado', payload: cuerpo, headers: { 'x-firma': 'falsa' } });
     assert.equal(malo.statusCode, 401);
+    const otra = await app.inject({ method: 'POST', url: '/webhooks/pagos/wompi', payload: cuerpo });
+    assert.equal(otra.statusCode, 404);
     for (let i = 0; i < 2; i++) {
-      const w = await app.inject({ method: 'POST', url: '/webhooks/pagos', payload: cuerpo, headers: { 'x-firma': firmar(JSON.stringify(cuerpo)) } });
+      const w = await app.inject({ method: 'POST', url: '/webhooks/pagos/simulado', payload: cuerpo, headers: { 'x-firma': firmar(cuerpo) } });
       assert.equal(w.statusCode, 200);
     }
     const res = await pool.query(`select estado, pagado from reservas where id = $1`, [r.body.id]);
@@ -222,8 +229,8 @@ describe('Cancha Ya API', () => {
     const r2 = await api('POST', '/reservas', rapido.token, { cancha_id: canchaId, inicio: a(14) });
     await api('POST', `/reservas/${r2.body.id}/pagar`, rapido.token, { modo: 'anticipo', metodo: 'nequi' });
 
-    const cuerpo = { ref: `SIM-${p.body.pago.id}`, estado: 'aprobado' };
-    await app.inject({ method: 'POST', url: '/webhooks/pagos', payload: cuerpo, headers: { 'x-firma': firmar(JSON.stringify(cuerpo)) } });
+    const cuerpo = { pago_id: p.body.pago.id, estado: 'aprobado', monto: 27000 };
+    await app.inject({ method: 'POST', url: '/webhooks/pagos/simulado', payload: cuerpo, headers: { 'x-firma': firmar(cuerpo) } });
     const pago = await pool.query(`select estado from pagos where id = $1`, [p.body.pago.id]);
     assert.equal(pago.rows[0].estado, 'reembolsado');
     const res = await pool.query(`select estado, pagado from reservas where id = $1`, [r.body.id]);
@@ -282,5 +289,153 @@ describe('Cancha Ya API', () => {
     const m = await api('GET', '/me/reservas', jugador.token);
     assert.ok(m.body.reservas.length >= 3);
     assert.ok(m.body.reservas.every((r: { estado: string }) => r.estado !== 'expirada'));
+  });
+});
+
+/** fetch falso: responde según método y ruta, y anota lo que se le pidió. */
+function httpFalso(rutas: Record<string, (cuerpo: any, headers: Record<string, string>) => unknown>) {
+  const llamadas: { metodo: string; url: string; cuerpo: any; headers: Record<string, string> }[] = [];
+  const http = (async (url: string, init: RequestInit = {}) => {
+    const metodo = init.method ?? 'GET';
+    const cuerpo = init.body ? JSON.parse(String(init.body)) : undefined;
+    const headers = (init.headers ?? {}) as Record<string, string>;
+    llamadas.push({ metodo, url, cuerpo, headers });
+    const clave = Object.keys(rutas).find((k) => {
+      const [m, patron] = k.split(' ');
+      return m === metodo && new RegExp(`^${patron}$`).test(url);
+    });
+    if (!clave) return new Response('no encontrado', { status: 404 });
+    return Response.json(rutas[clave](cuerpo, headers));
+  }) as typeof fetch;
+  return { http, llamadas };
+}
+
+describe('Pasarelas reales (con respuestas simuladas, sin red)', () => {
+  after(() => usarPasarela(crearSimulada(SECRETO_SIM)));
+
+  test('la app sabe si el método se elige en la app o en la pasarela', async () => {
+    assert.deepEqual((await api('GET', '/pagos/config')).body, { pasarela: 'simulado', metodos: ['nequi', 'pse', 'tarjeta'] });
+    assert.equal((await api('POST', `/reservas/00000000-0000-0000-0000-000000000000/pagar`, jugador.token, { modo: 'total', metodo: 'bitcoin' })).status, 400);
+  });
+
+  test('Mercado Pago: preferencia, webhook firmado, consulta del pago y devolución', async () => {
+    const pagosMP: Record<string, any> = {};
+    const { http, llamadas } = httpFalso({
+      'POST https://api.mercadopago.com/checkout/preferences': () => ({ id: 'pref-1', init_point: 'https://www.mercadopago.com.co/checkout/v1/redirect?pref_id=pref-1' }),
+      'GET https://api.mercadopago.com/v1/payments/\\d+': (_c, _h) => pagosMP[llamadas.at(-1)!.url.split('/').pop()!],
+      'POST https://api.mercadopago.com/v1/payments/\\d+/refunds': () => ({ id: 777, status: 'approved' }),
+    });
+    usarPasarela(crearMercadoPago({ accessToken: 'TEST-token', webhookSecret: 'secreto-mp', urlNotificacion: 'https://api.ejemplo.co/webhooks/pagos/mercadopago', urlRetorno: 'canchaya://pago', http }));
+    assert.deepEqual((await api('GET', '/pagos/config')).body, { pasarela: 'mercadopago', metodos: [] });
+
+    const r = await api('POST', '/reservas', jugador.token, { cancha_id: canchaId, inicio: a(16) });
+    const p = await api('POST', `/reservas/${r.body.id}/pagar`, jugador.token, { modo: 'total' });
+    assert.equal(p.status, 200, JSON.stringify(p.body));
+    assert.equal(p.body.pago.estado, 'pendiente');
+    assert.match(p.body.pago.checkout_url, /mercadopago\.com\.co/);
+    const pref = llamadas[0];
+    assert.equal(pref.headers.authorization, 'Bearer TEST-token');
+    assert.equal(pref.cuerpo.external_reference, p.body.pago.id);
+    assert.equal(pref.cuerpo.items[0].unit_price, 90000);
+    assert.equal(pref.cuerpo.items[0].currency_id, 'COP');
+    assert.equal(pref.cuerpo.expires, true);
+
+    const avisar = (dataId: string, firma?: string) => {
+      const ts = String(Date.now());
+      const requestId = 'req-' + dataId;
+      const v1 = firma ?? createHmac('sha256', 'secreto-mp').update(`id:${dataId};request-id:${requestId};ts:${ts};`).digest('hex');
+      return app.inject({
+        method: 'POST',
+        url: `/webhooks/pagos/mercadopago?data.id=${dataId}&type=payment`,
+        headers: { 'x-signature': `ts=${ts},v1=${v1}`, 'x-request-id': requestId },
+        payload: { action: 'payment.updated', type: 'payment', data: { id: dataId } },
+      });
+    };
+
+    // Primer intento rechazado, el jugador reintenta y se aprueba.
+    pagosMP['111'] = { id: 111, status: 'rejected', external_reference: p.body.pago.id, transaction_amount: 90000, payment_type_id: 'credit_card' };
+    pagosMP['222'] = { id: 222, status: 'approved', external_reference: p.body.pago.id, transaction_amount: 90000, payment_method_id: 'pse', payment_type_id: 'bank_transfer' };
+    assert.equal((await avisar('222', 'f'.repeat(64))).statusCode, 401);
+    assert.equal((await avisar('111')).statusCode, 200);
+    assert.equal((await pool.query(`select estado from pagos where id = $1`, [p.body.pago.id])).rows[0].estado, 'rechazado');
+    for (let i = 0; i < 2; i++) assert.equal((await avisar('222')).statusCode, 200);
+    const pago = (await pool.query(`select estado, metodo, proveedor_ref from pagos where id = $1`, [p.body.pago.id])).rows[0];
+    assert.deepEqual(pago, { estado: 'aprobado', metodo: 'pse', proveedor_ref: '222' });
+    assert.deepEqual((await pool.query(`select estado, pagado from reservas where id = $1`, [r.body.id])).rows[0], { estado: 'confirmada', pagado: 90000 });
+
+    // Otros avisos (por ejemplo, de órdenes) se ignoran.
+    const orden = await app.inject({ method: 'POST', url: '/webhooks/pagos/mercadopago?topic=merchant_order&id=5', payload: {} });
+    assert.equal(orden.statusCode, 200);
+
+    // Cancela con tiempo: la devolución se pide a Mercado Pago, con llave de idempotencia.
+    const c = await api('POST', `/reservas/${r.body.id}/cancelar`, jugador.token);
+    assert.equal(c.body.reembolso, 90000);
+    const dev = llamadas.find((l) => l.url.endsWith('/v1/payments/222/refunds'))!;
+    assert.deepEqual(dev.cuerpo, { amount: 90000 });
+    assert.equal(dev.headers['x-idempotency-key'], `reembolso-${p.body.pago.id}`);
+    assert.equal((await pool.query(`select estado from pagos where id = $1`, [p.body.pago.id])).rows[0].estado, 'reembolsado');
+  });
+
+  test('Mercado Pago caído: el jugador ve un error claro y el apartado sigue', async () => {
+    const { http } = httpFalso({});
+    usarPasarela(crearMercadoPago({ accessToken: 'x', webhookSecret: 'x', urlNotificacion: 'x', urlRetorno: 'x', http }));
+    const r = await api('POST', '/reservas', jugador.token, { cancha_id: canchaId, inicio: a(17) });
+    const p = await api('POST', `/reservas/${r.body.id}/pagar`, jugador.token, { modo: 'total' });
+    assert.equal(p.status, 502);
+    assert.equal(p.body.error, 'pasarela_caida');
+    assert.equal((await api('GET', `/reservas/${r.body.id}`, jugador.token)).body.estado, 'pendiente_pago');
+    await api('POST', `/reservas/${r.body.id}/soltar`, jugador.token);
+  });
+
+  test('Wompi: enlace firmado, evento con checksum y devolución manual desde el panel de admin', async () => {
+    const transacciones: Record<string, any> = {};
+    const { http } = httpFalso({
+      'GET https://sandbox.wompi.co/v1/transactions/.+': () => ({ data: transacciones[Object.keys(transacciones)[0]] }),
+    });
+    const llaves = { publicKey: 'pub_test_abc', integritySecret: 'test_integrity_xyz', eventsSecret: 'test_events_123' };
+    usarPasarela(crearWompi({ ...llaves, urlRetorno: 'canchaya://pago', http }));
+
+    const r = await api('POST', '/reservas', jugador.token, { cancha_id: canchaId, inicio: a(18) });
+    const p = await api('POST', `/reservas/${r.body.id}/pagar`, jugador.token, { modo: 'anticipo' });
+    assert.equal(p.status, 200, JSON.stringify(p.body));
+    const url = new URL(p.body.pago.checkout_url);
+    assert.equal(url.origin + url.pathname, 'https://checkout.wompi.co/p/');
+    const q = url.searchParams;
+    assert.equal(q.get('reference'), p.body.pago.id);
+    assert.equal(q.get('amount-in-cents'), '2700000');
+    const integridad = createHash('sha256').update(`${p.body.pago.id}2700000COP${q.get('expiration-time')}${llaves.integritySecret}`).digest('hex');
+    assert.equal(q.get('signature:integrity'), integridad);
+
+    const t = { id: '1234-1610641025-49201', status: 'APPROVED', reference: p.body.pago.id, amount_in_cents: 2700000, payment_method_type: 'NEQUI' };
+    transacciones[t.id] = t;
+    const timestamp = 1734567890;
+    const checksum = createHash('sha256').update(`${t.id}${t.status}${t.amount_in_cents}${timestamp}${llaves.eventsSecret}`).digest('hex');
+    const evento = (cs: string) => ({
+      event: 'transaction.updated',
+      data: { transaction: t },
+      environment: 'test',
+      signature: { properties: ['transaction.id', 'transaction.status', 'transaction.amount_in_cents'], checksum: cs },
+      timestamp,
+    });
+    assert.equal((await app.inject({ method: 'POST', url: '/webhooks/pagos/wompi', payload: evento('0'.repeat(64)) })).statusCode, 401);
+    assert.equal((await app.inject({ method: 'POST', url: '/webhooks/pagos/wompi', payload: evento(checksum.toUpperCase()) })).statusCode, 200);
+    assert.deepEqual((await pool.query(`select estado, pagado from reservas where id = $1`, [r.body.id])).rows[0], { estado: 'confirmada', pagado: 27000 });
+    assert.equal((await pool.query(`select metodo from pagos where id = $1`, [p.body.pago.id])).rows[0].metodo, 'nequi');
+
+    // El dueño cancela: Wompi no devuelve por API, queda pendiente para el admin.
+    const c = await api('POST', `/dueno/reservas/${r.body.id}/cancelar`, dueno.token, {});
+    assert.equal(c.status, 200, JSON.stringify(c.body));
+    assert.equal(c.body.reembolso, 27000);
+    const pend = await api('GET', '/admin/reembolsos', admin.token);
+    assert.equal(pend.body.reembolsos.length, 1);
+    assert.equal(pend.body.reembolsos[0].id, p.body.pago.id);
+    assert.match(pend.body.reembolsos[0].nota, /panel de comercios/);
+    assert.equal((await api('GET', '/admin/reembolsos', jugador.token)).status, 403);
+
+    const hecho = await api('POST', `/admin/reembolsos/${p.body.pago.id}/hecho`, admin.token, { ref: 'WOMPI-DEV-99' });
+    assert.equal(hecho.status, 200);
+    assert.equal((await api('POST', `/admin/reembolsos/${p.body.pago.id}/hecho`, admin.token, { ref: 'otra' })).status, 409);
+    assert.equal((await api('GET', '/admin/reembolsos', admin.token)).body.reembolsos.length, 0);
+    assert.equal((await pool.query(`select pagado from reservas where id = $1`, [r.body.id])).rows[0].pagado, 0);
   });
 });

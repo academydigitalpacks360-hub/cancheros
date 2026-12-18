@@ -3,11 +3,15 @@ import { z } from 'zod';
 import { pool } from '../db.js';
 import { noEncontrado } from '../errores.js';
 import { solicitarOtp, verificarOtp } from '../services/auth.js';
+import { metodosEnApp, pasarela } from '../services/pasarelas/index.js';
 
 const telefono = z.string().regex(/^\+[0-9]{8,15}$/, 'Usa el formato internacional, por ejemplo +573001234567');
 const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Usa el formato AAAA-MM-DD');
 
 export async function rutasPublicas(app: FastifyInstance) {
+  /** Qué pasarela está activa y si el jugador elige el método en la app o en la pasarela. */
+  app.get('/pagos/config', async () => ({ pasarela: pasarela().nombre, metodos: metodosEnApp() }));
+
   app.post('/auth/otp', async (req) => {
     const b = z.object({ telefono }).parse(req.body);
     return { enviado: true, ...(await solicitarOtp(b.telefono)) };

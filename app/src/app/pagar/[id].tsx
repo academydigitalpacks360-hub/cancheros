@@ -8,12 +8,13 @@ import { api, mensajeDe, type Reserva } from '@/lib/api';
 import { cuando, pesos } from '@/lib/formato';
 import { useTema } from '@/lib/tema';
 
-type Metodo = 'nequi' | 'pse' | 'tarjeta';
-const METODOS: { id: Metodo; nombre: string }[] = [
-  { id: 'nequi', nombre: 'Nequi' },
-  { id: 'pse', nombre: 'PSE' },
-  { id: 'tarjeta', nombre: 'Tarjeta' },
-];
+const NOMBRES: Record<string, string> = { nequi: 'Nequi', pse: 'PSE', tarjeta: 'Tarjeta', mercadopago: 'Mercado Pago', wompi: 'Wompi' };
+
+/** `metodos` vacío: el jugador elige cómo pagar en la página segura de la pasarela. */
+interface ConfigPagos {
+  pasarela: string;
+  metodos: string[];
+}
 
 interface RespuestaPago {
   pago: { id: string; monto: number; estado: 'aprobado' | 'pendiente'; checkout_url: string | null };
@@ -27,7 +28,9 @@ export default function Pagar() {
   const insets = useSafeAreaInsets();
   const [reserva, setReserva] = useState<Reserva | null>(null);
   const [modo, setModo] = useState<'anticipo' | 'total'>('anticipo');
-  const [metodo, setMetodo] = useState<Metodo>('nequi');
+  const [config, setConfig] = useState<ConfigPagos | null>(null);
+  const [metodo, setMetodo] = useState<string | null>(null);
+  const [checkout, setCheckout] = useState<string | null>(null);
   const [quedan, setQuedan] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pagando, setPagando] = useState(false);
@@ -36,6 +39,10 @@ export default function Pagar() {
 
   useEffect(() => {
     api<Reserva>(`/reservas/${id}`).then(setReserva, (e) => setError(mensajeDe(e)));
+    api<ConfigPagos>('/pagos/config').then((c) => {
+      setConfig(c);
+      setMetodo(c.metodos[0] ?? null);
+    }, (e) => setError(mensajeDe(e)));
   }, [id]);
 
   // Cuenta regresiva del apartado.
@@ -48,7 +55,7 @@ export default function Pagar() {
     return () => clearInterval(i);
   }, [reserva?.expira_en]);
 
-  // Con PSE el pago se confirma después: preguntamos cada 3 segundos.
+  // Cuando se paga en la página de la pasarela, el pago se confirma después: preguntamos cada 3 segundos.
   useEffect(() => {
     if (!esperandoPse) return;
     const i = setInterval(async () => {
@@ -72,9 +79,11 @@ export default function Pagar() {
     setPagando(true);
     setError(null);
     try {
-      const r = await api<RespuestaPago>(`/reservas/${id}/pagar`, { method: 'POST', body: { modo, metodo } });
+      const body = metodo ? { modo, metodo } : { modo };
+      const r = await api<RespuestaPago>(`/reservas/${id}/pagar`, { method: 'POST', body });
       if (r.pago.estado === 'aprobado') return irAConfirmada();
       setEsperandoPse(true);
+      setCheckout(r.pago.checkout_url);
       if (r.pago.checkout_url) await WebBrowser.openBrowserAsync(r.pago.checkout_url).catch(() => {});
     } catch (e) {
       setError(mensajeDe(e));
@@ -140,21 +149,39 @@ export default function Pagar() {
             )}
 
             <T v="fuerte" style={e.titulo}>Medio de pago</T>
-            <View style={e.opciones}>
-              {METODOS.map((m) => (
-                <Opcion key={m.id} activa={metodo === m.id} onPress={() => setMetodo(m.id)} titulo={m.nombre} />
-              ))}
-            </View>
+            {config && config.metodos.length > 0 ? (
+              <View style={e.opciones}>
+                {config.metodos.map((m) => (
+                  <Opcion key={m} activa={metodo === m} onPress={() => setMetodo(m)} titulo={NOMBRES[m] ?? m} />
+                ))}
+              </View>
+            ) : config ? (
+              <T apagado>
+                Pagas con Nequi, PSE o tarjeta en la página segura de {NOMBRES[config.pasarela] ?? config.pasarela}.
+              </T>
+            ) : null}
 
-            {esperandoPse && <Aviso tipo="info" texto="Termina el pago en la página de tu banco. Esta pantalla se actualiza sola cuando el banco confirme." />}
             {error && <Aviso texto={error} />}
           </ScrollView>
           <View style={[e.pie, { backgroundColor: t.tarjeta, borderTopColor: t.linea, paddingBottom: 12 + insets.bottom }]}>
+            {esperandoPse && (
+              <View style={{ marginBottom: 10 }}>
+                <Aviso tipo="info" texto="Termina el pago en la página que se abrió. Esta pantalla se actualiza sola cuando el pago se confirme." />
+                {checkout && (
+                  <Pressable
+                    accessibilityRole="link"
+                    onPress={() => WebBrowser.openBrowserAsync(checkout).catch(() => {})}
+                    style={e.reabrir}>
+                    <T v="fuerte" color={t.verde}>Abrir de nuevo la página de pago</T>
+                  </Pressable>
+                )}
+              </View>
+            )}
             <Boton
-              titulo={esperandoPse ? 'Esperando al banco…' : `Pagar ${pesos(monto)}`}
+              titulo={esperandoPse ? 'Esperando confirmación…' : `Pagar ${pesos(monto)}`}
               onPress={pagar}
               cargando={pagando}
-              deshabilitado={vencido || esperandoPse}
+              deshabilitado={vencido || esperandoPse || !config}
             />
           </View>
         </>
@@ -186,5 +213,6 @@ const e = StyleSheet.create({
   titulo: { marginTop: 18, marginBottom: 8 },
   opciones: { flexDirection: 'row', gap: 8 },
   opcion: { flex: 1, minHeight: 56, borderRadius: 12, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', padding: 6 },
+  reabrir: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   pie: { padding: 12, paddingHorizontal: 18, borderTopWidth: StyleSheet.hairlineWidth },
 });

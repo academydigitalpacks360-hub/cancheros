@@ -1,0 +1,254 @@
+// Pruebas de punta a punta contra una base de datos PostgreSQL real (se borra y se recrea).
+process.env.NODE_ENV = 'test';
+process.env.DATABASE_URL ??= 'postgres://canchaya:canchaya@localhost:5432/canchaya_test';
+
+import assert from 'node:assert/strict';
+import { after, before, describe, test } from 'node:test';
+
+const { pool } = await import('../src/db.js');
+const { migrar } = await import('../src/scripts/migrate.js');
+const { crearApp } = await import('../src/app.js');
+const { firmar } = await import('../src/services/proveedorPagos.js');
+const { mantenimiento } = await import('../src/services/reservas.js');
+
+const app = crearApp();
+let n = 0;
+
+async function api(method: string, url: string, token?: string, body?: unknown) {
+  const r = await app.inject({
+    method: method as 'GET',
+    url,
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+    ...(body !== undefined ? { payload: body as object } : {}),
+  });
+  return { status: r.statusCode, body: r.json() };
+}
+
+async function nuevoUsuario(nombre: string) {
+  const telefono = `+5730000${String(++n).padStart(5, '0')}`;
+  const otp = await api('POST', '/auth/otp', undefined, { telefono });
+  const v = await api('POST', '/auth/verificar', undefined, { telefono, codigo: otp.body.codigo_dev, nombre });
+  assert.equal(v.status, 200, JSON.stringify(v.body));
+  return { token: v.body.token as string, id: v.body.usuario.id as string };
+}
+
+// Mañana en Bogotá, para que ninguna franja esté en el pasado.
+const manana = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(Date.now() + 86_400_000);
+const a = (hora: number) => `${manana}T${String(hora).padStart(2, '0')}:00:00-05:00`;
+const BOGOTA = { lat: 4.685, lng: -74.05 };
+
+let admin: { token: string; id: string };
+let dueno: { token: string; id: string };
+let jugador: { token: string; id: string };
+let complejoId: string;
+let canchaId: string;
+
+before(async () => {
+  await pool.query('drop schema public cascade; create schema public;');
+  await migrar(true);
+  admin = await nuevoUsuario('Admin');
+  await pool.query('update usuarios set es_admin = true where id = $1', [admin.id]);
+  dueno = await nuevoUsuario('Dueña');
+  jugador = await nuevoUsuario('Ana');
+});
+
+after(async () => {
+  await app.close();
+  await pool.end();
+});
+
+describe('Cancha Ya API', () => {
+  test('login con código por SMS', async () => {
+    const me = await api('GET', '/me', jugador.token);
+    assert.equal(me.body.nombre, 'Ana');
+    const mal = await api('POST', '/auth/verificar', undefined, { telefono: '+573009999999', codigo: '000000' });
+    assert.equal(mal.status, 401);
+    assert.equal((await api('GET', '/me')).status, 401);
+  });
+
+  test('un complejo solo aparece en la app cuando un admin lo aprueba', async () => {
+    const co = await api('POST', '/complejos', dueno.token, { nombre: 'El Potrero', direccion: 'Calle 100', ciudad: 'Bogotá', ...BOGOTA });
+    assert.equal(co.status, 201);
+    complejoId = co.body.id;
+    const ca = await api('POST', `/complejos/${complejoId}/canchas`, dueno.token, {
+      nombre: 'Cancha 1', tipo: 'F5', precio_hora: 90000,
+      horarios: [0, 1, 2, 3, 4, 5, 6].map((d) => ({ dia_semana: d, abre: '08:00', cierra: '00:00' })),
+    });
+    assert.equal(ca.status, 201, JSON.stringify(ca.body));
+    canchaId = ca.body.id;
+
+    const antes = await api('GET', `/canchas?lat=4.69&lng=-74.055`);
+    assert.equal(antes.body.canchas.length, 0);
+    assert.equal((await api('POST', `/admin/complejos/${complejoId}/aprobar`, dueno.token)).status, 403);
+    assert.equal((await api('POST', `/admin/complejos/${complejoId}/aprobar`, admin.token)).status, 200);
+    const despues = await api('GET', `/canchas?lat=4.69&lng=-74.055&tipo=F5`);
+    assert.equal(despues.body.canchas.length, 1);
+    assert.ok(despues.body.canchas[0].km < 1);
+    assert.equal((await api('GET', `/canchas?lat=4.69&lng=-74.055&tipo=F8`)).body.canchas.length, 0);
+  });
+
+  test('disponibilidad: 16 franjas de 8:00 a medianoche', async () => {
+    const d = await api('GET', `/canchas/${canchaId}/disponibilidad?fecha=${manana}`);
+    assert.equal(d.body.franjas.length, 16);
+    assert.ok(d.body.franjas.every((f: { estado: string; precio: number }) => f.estado === 'libre' && f.precio === 90000));
+  });
+
+  let reservaAna: string;
+  test('apartar y pagar el anticipo confirma la reserva', async () => {
+    const r = await api('POST', '/reservas', jugador.token, { cancha_id: canchaId, inicio: a(20) });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.estado, 'pendiente_pago');
+    assert.equal(r.body.anticipo, 27000);
+    reservaAna = r.body.id;
+    const p = await api('POST', `/reservas/${reservaAna}/pagar`, jugador.token, { modo: 'anticipo', metodo: 'nequi' });
+    assert.equal(p.status, 200, JSON.stringify(p.body));
+    assert.equal(p.body.reserva.estado, 'confirmada');
+    assert.equal(p.body.reserva.pagado, 27000);
+    assert.equal(p.body.reserva.saldo, 63000);
+    const d = await api('GET', `/canchas/${canchaId}/disponibilidad?fecha=${manana}`);
+    assert.equal(d.body.franjas.find((f: { inicio: string }) => f.inicio === new Date(a(20)).toISOString()).estado, 'ocupada');
+  });
+
+  let apartadoGanador: string;
+  test('8 jugadores apartan la misma franja a la vez: solo uno lo logra', async () => {
+    const js = await Promise.all(Array.from({ length: 8 }, (_, i) => nuevoUsuario(`J${i}`)));
+    const rs = await Promise.all(js.map((j) => api('POST', '/reservas', j.token, { cancha_id: canchaId, inicio: a(21) })));
+    const ok = rs.filter((r) => r.status === 201);
+    assert.equal(ok.length, 1);
+    assert.equal(rs.filter((r) => r.status === 409).length, 7);
+    apartadoGanador = ok[0].body.id;
+  });
+
+  test('un apartado vencido libera la franja', async () => {
+    const otro = await nuevoUsuario('Otro');
+    assert.equal((await api('POST', '/reservas', otro.token, { cancha_id: canchaId, inicio: a(21) })).status, 409);
+    await pool.query(`update reservas set expira_en = now() - interval '1 second' where id = $1`, [apartadoGanador]);
+    const r = await api('POST', '/reservas', otro.token, { cancha_id: canchaId, inicio: a(21) });
+    assert.equal(r.status, 201);
+    const viejo = await pool.query(`select estado from reservas where id = $1`, [apartadoGanador]);
+    assert.equal(viejo.rows[0].estado, 'expirada');
+  });
+
+  test('nadie puede acaparar: máximo 2 apartados sin pagar', async () => {
+    const j = await nuevoUsuario('Acaparador');
+    assert.equal((await api('POST', '/reservas', j.token, { cancha_id: canchaId, inicio: a(9) })).status, 201);
+    const b = await api('POST', '/reservas', j.token, { cancha_id: canchaId, inicio: a(10) });
+    assert.equal(b.status, 201);
+    assert.equal((await api('POST', '/reservas', j.token, { cancha_id: canchaId, inicio: a(11) })).status, 429);
+    assert.equal((await api('POST', `/reservas/${b.body.id}/soltar`, j.token)).status, 200);
+    assert.equal((await api('POST', '/reservas', j.token, { cancha_id: canchaId, inicio: a(11) })).status, 201);
+  });
+
+  test('una franja que no existe se rechaza', async () => {
+    const r = await api('POST', '/reservas', jugador.token, { cancha_id: canchaId, inicio: `${manana}T20:30:00-05:00` });
+    assert.equal(r.status, 404);
+    const v = await api('POST', '/reservas', jugador.token, { cancha_id: 'no-es-uuid' });
+    assert.equal(v.status, 400);
+    assert.ok(v.body.detalles.length >= 1);
+  });
+
+  test('la reserva por WhatsApp del dueño cierra la franja en la app', async () => {
+    const m = await api('POST', `/dueno/canchas/${canchaId}/reservas`, dueno.token, { inicio: a(22), nombre_contacto: 'Carlos (WhatsApp)' });
+    assert.equal(m.status, 201, JSON.stringify(m.body));
+    assert.equal(m.body.estado, 'confirmada');
+    assert.equal((await api('POST', '/reservas', jugador.token, { cancha_id: canchaId, inicio: a(22) })).status, 409);
+    assert.equal((await api('POST', `/dueno/canchas/${canchaId}/reservas`, jugador.token, { inicio: a(23), nombre_contacto: 'X' })).status, 403);
+    assert.equal((await api('GET', `/dueno/complejos/${complejoId}/agenda`, jugador.token)).status, 403);
+  });
+
+  test('el dueño cancela y lanza relámpago: reembolso y aviso a jugadores cercanos', async () => {
+    const cerca = await nuevoUsuario('Vecino');
+    await api('PUT', '/me/ubicacion', cerca.token, { lat: 4.69, lng: -74.055 });
+    const lejos = await nuevoUsuario('Lejano');
+    await api('PUT', '/me/ubicacion', lejos.token, { lat: 6.25, lng: -75.57 }); // Medellín
+
+    const c = await api('POST', `/dueno/reservas/${reservaAna}/cancelar`, dueno.token, { relampago_pct: 30 });
+    assert.equal(c.status, 200, JSON.stringify(c.body));
+    assert.equal(c.body.reembolso, 27000);
+    assert.equal(c.body.relampago.precio, 63000);
+    const avisos = await pool.query(`select usuario_id, cuerpo from notificaciones where tipo = 'relampago'`);
+    assert.deepEqual(avisos.rows.map((r) => r.usuario_id), [cerca.id]);
+    assert.match(avisos.rows[0].cuerpo, /\$63\.000/);
+
+    const r = await api('POST', '/reservas', cerca.token, { cancha_id: canchaId, inicio: a(20) });
+    assert.equal(r.status, 201);
+    assert.equal(r.body.precio_total, 63000);
+    assert.equal(r.body.descuento, 27000);
+  });
+
+  test('cancelar con tiempo devuelve todo; tarde no devuelve el anticipo', async () => {
+    const r = await api('POST', '/reservas', jugador.token, { cancha_id: canchaId, inicio: a(12) });
+    await api('POST', `/reservas/${r.body.id}/pagar`, jugador.token, { modo: 'total', metodo: 'tarjeta' });
+    const c = await api('POST', `/reservas/${r.body.id}/cancelar`, jugador.token);
+    assert.equal(c.body.reembolso, 90000);
+
+    await pool.query(`update complejos set cancelacion_gratis_horas = 48 where id = $1`, [complejoId]);
+    const r2 = await api('POST', '/reservas', jugador.token, { cancha_id: canchaId, inicio: a(15) });
+    await api('POST', `/reservas/${r2.body.id}/pagar`, jugador.token, { modo: 'anticipo', metodo: 'nequi' });
+    const c2 = await api('POST', `/reservas/${r2.body.id}/cancelar`, jugador.token);
+    assert.equal(c2.body.reembolso, 0);
+    assert.match(c2.body.mensaje, /48 horas/);
+    await pool.query(`update complejos set cancelacion_gratis_horas = 3 where id = $1`, [complejoId]);
+  });
+
+  test('PSE: se confirma por webhook firmado, y un webhook repetido no cobra dos veces', async () => {
+    const r = await api('POST', '/reservas', jugador.token, { cancha_id: canchaId, inicio: a(13) });
+    const p = await api('POST', `/reservas/${r.body.id}/pagar`, jugador.token, { modo: 'anticipo', metodo: 'pse' });
+    assert.equal(p.body.pago.estado, 'pendiente');
+    assert.ok(p.body.pago.checkout_url);
+    const ref = `SIM-${p.body.pago.id}`;
+    const cuerpo = { ref, estado: 'aprobado' };
+    const malo = await app.inject({ method: 'POST', url: '/webhooks/pagos', payload: cuerpo, headers: { 'x-firma': 'falsa' } });
+    assert.equal(malo.statusCode, 401);
+    for (let i = 0; i < 2; i++) {
+      const w = await app.inject({ method: 'POST', url: '/webhooks/pagos', payload: cuerpo, headers: { 'x-firma': firmar(JSON.stringify(cuerpo)) } });
+      assert.equal(w.statusCode, 200);
+    }
+    const res = await pool.query(`select estado, pagado from reservas where id = $1`, [r.body.id]);
+    assert.deepEqual(res.rows[0], { estado: 'confirmada', pagado: 27000 });
+  });
+
+  test('si el pago llega tarde y otro ya tomó la franja, se devuelve el dinero', async () => {
+    const lento = await nuevoUsuario('Lento');
+    const r = await api('POST', '/reservas', lento.token, { cancha_id: canchaId, inicio: a(14) });
+    const p = await api('POST', `/reservas/${r.body.id}/pagar`, lento.token, { modo: 'anticipo', metodo: 'pse' });
+    await pool.query(`update reservas set expira_en = now() - interval '1 second' where id = $1`, [r.body.id]);
+    await mantenimiento();
+
+    const rapido = await nuevoUsuario('Rápido');
+    const r2 = await api('POST', '/reservas', rapido.token, { cancha_id: canchaId, inicio: a(14) });
+    await api('POST', `/reservas/${r2.body.id}/pagar`, rapido.token, { modo: 'anticipo', metodo: 'nequi' });
+
+    const cuerpo = { ref: `SIM-${p.body.pago.id}`, estado: 'aprobado' };
+    await app.inject({ method: 'POST', url: '/webhooks/pagos', payload: cuerpo, headers: { 'x-firma': firmar(JSON.stringify(cuerpo)) } });
+    const pago = await pool.query(`select estado from pagos where id = $1`, [p.body.pago.id]);
+    assert.equal(pago.rows[0].estado, 'reembolsado');
+    const res = await pool.query(`select estado, pagado from reservas where id = $1`, [r.body.id]);
+    assert.deepEqual(res.rows[0], { estado: 'expirada', pagado: 0 });
+  });
+
+  test('resumen del dueño: ocupación, ingresos y comisión', async () => {
+    const ag = await api('GET', `/dueno/complejos/${complejoId}/agenda?fecha=${manana}`, dueno.token);
+    const franjas = ag.body.canchas[0].franjas as { estado: string; reserva: { origen: string } | null }[];
+    const s = await api('GET', `/dueno/complejos/${complejoId}/resumen?fecha=${manana}`, dueno.token);
+    assert.equal(s.status, 200);
+    assert.equal(s.body.franjas, 16);
+    assert.equal(s.body.ocupadas, franjas.filter((f) => f.reserva).length);
+    assert.equal(s.body.reservas_manuales, 1);
+    const totales = await pool.query(
+      `select coalesce(sum(precio_total) filter (where origen = 'app' and estado = 'confirmada'), 0) as app,
+              coalesce(sum(precio_total) filter (where estado = 'confirmada'), 0) as todo
+         from reservas where cancha_id = $1`,
+      [canchaId],
+    );
+    assert.equal(s.body.ingresos, totales.rows[0].todo);
+    assert.equal(s.body.comision, Math.round(totales.rows[0].app * 0.1));
+    assert.equal(s.body.neto, s.body.ingresos - s.body.comision);
+  });
+
+  test('mis reservas', async () => {
+    const m = await api('GET', '/me/reservas', jugador.token);
+    assert.ok(m.body.reservas.length >= 3);
+    assert.ok(m.body.reservas.every((r: { estado: string }) => r.estado !== 'expirada'));
+  });
+});

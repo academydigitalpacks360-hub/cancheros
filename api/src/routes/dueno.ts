@@ -1,0 +1,183 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { pool, tx } from '../db.js';
+import { noEncontrado, prohibido } from '../errores.js';
+import { autenticar } from '../services/auth.js';
+import { cancelarPorDueno, duenoDeCancha, lanzarRelampago, reservaManual } from '../services/reservas.js';
+
+const uuid = z.object({ id: z.string().uuid() });
+const hora = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Usa HH:MM');
+const fechaQ = z.object({ fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
+const horarios = z
+  .array(z.object({ dia_semana: z.number().int().min(0).max(6), abre: hora, cierra: hora }))
+  .max(7);
+const inicio = z.string().datetime({ offset: true });
+
+async function duenoDeComplejo(usuarioId: string, complejoId: string) {
+  const { rows } = await pool.query(`select dueno_id from complejos where id = $1`, [complejoId]);
+  if (!rows[0]) throw noEncontrado('El complejo');
+  if (rows[0].dueno_id !== usuarioId) throw prohibido();
+}
+
+/** Franjas del día con quién reservó cada una. */
+const AGENDA_SQL = `
+  select ca.id as cancha_id, ca.nombre as cancha, ca.tipo, d.inicio, d.fin, d.estado, d.precio_lista,
+         d.descuento_pct, d.precio, r.id as reserva_id, r.codigo, r.origen, r.pagado, r.precio_total,
+         coalesce(nullif(u.nombre, ''), r.nombre_contacto) as cliente, co.comision_pct
+    from canchas ca join complejos co on co.id = ca.complejo_id
+    cross join lateral disponibilidad(ca.id, coalesce($2::date, (now() at time zone co.zona_horaria)::date)) d
+    left join reservas r on r.id = d.reserva_id
+    left join usuarios u on u.id = r.jugador_id
+   where ca.complejo_id = $1
+   order by ca.nombre, d.inicio`;
+
+export async function rutasDueno(app: FastifyInstance) {
+  app.addHook('preHandler', autenticar);
+
+  app.post('/complejos', async (req, reply) => {
+    const b = z
+      .object({
+        nombre: z.string().min(2).max(80),
+        direccion: z.string().min(3),
+        ciudad: z.string().min(2),
+        lat: z.number().min(-90).max(90),
+        lng: z.number().min(-180).max(180),
+        telefono: z.string().optional(),
+        zona_horaria: z.string().default('America/Bogota'),
+        anticipo_pct: z.number().int().min(0).max(100).default(30),
+        cancelacion_gratis_horas: z.number().int().min(0).max(72).default(3),
+      })
+      .parse(req.body);
+    const { rows } = await pool.query(
+      `insert into complejos (dueno_id, nombre, direccion, ciudad, ubicacion, telefono, zona_horaria, anticipo_pct, cancelacion_gratis_horas)
+       values ($1, $2, $3, $4, st_setsrid(st_makepoint($6, $5), 4326)::geography, $7, $8, $9, $10)
+       returning id, nombre, aprobado`,
+      [req.usuarioId, b.nombre, b.direccion, b.ciudad, b.lat, b.lng, b.telefono ?? null, b.zona_horaria, b.anticipo_pct, b.cancelacion_gratis_horas],
+    );
+    reply.code(201);
+    return { ...rows[0], mensaje: 'Complejo creado. Saldrá en la app cuando lo aprobemos.' };
+  });
+
+  app.get('/dueno/complejos', async (req) => {
+    const { rows } = await pool.query(
+      `select co.id, co.nombre, co.aprobado, co.activo,
+              (select count(*) from canchas ca where ca.complejo_id = co.id) as canchas
+         from complejos co where co.dueno_id = $1 order by co.creado_en`,
+      [req.usuarioId],
+    );
+    return { complejos: rows };
+  });
+
+  app.post('/complejos/:id/canchas', async (req, reply) => {
+    const { id } = uuid.parse(req.params);
+    await duenoDeComplejo(req.usuarioId, id);
+    const b = z
+      .object({
+        nombre: z.string().min(1).max(40),
+        tipo: z.enum(['F5', 'F6', 'F7', 'F8', 'F9', 'F11']),
+        techada: z.boolean().default(false),
+        precio_hora: z.number().int().positive(),
+        duracion_min: z.number().int().min(30).max(180).multipleOf(30).default(60),
+        horarios,
+      })
+      .parse(req.body);
+    const cancha = await tx(async (c) => {
+      const r = await c.query(
+        `insert into canchas (complejo_id, nombre, tipo, techada, precio_hora, duracion_min)
+         values ($1, $2, $3, $4, $5, $6) returning id, nombre, tipo, precio_hora, duracion_min`,
+        [id, b.nombre, b.tipo, b.techada, b.precio_hora, b.duracion_min],
+      );
+      for (const h of b.horarios) {
+        await c.query(`insert into horarios_apertura (cancha_id, dia_semana, abre, cierra) values ($1, $2, $3, $4)`, [
+          r.rows[0].id, h.dia_semana, h.abre, h.cierra,
+        ]);
+      }
+      return r.rows[0];
+    });
+    reply.code(201);
+    return cancha;
+  });
+
+  app.put('/canchas/:id/horarios', async (req) => {
+    const { id } = uuid.parse(req.params);
+    await duenoDeCancha(pool, req.usuarioId, id);
+    const b = z.object({ horarios }).parse(req.body);
+    await tx(async (c) => {
+      await c.query(`delete from horarios_apertura where cancha_id = $1`, [id]);
+      for (const h of b.horarios) {
+        await c.query(`insert into horarios_apertura (cancha_id, dia_semana, abre, cierra) values ($1, $2, $3, $4)`, [id, h.dia_semana, h.abre, h.cierra]);
+      }
+    });
+    return { ok: true };
+  });
+
+  app.get('/dueno/complejos/:id/agenda', async (req) => {
+    const { id } = uuid.parse(req.params);
+    await duenoDeComplejo(req.usuarioId, id);
+    const { rows } = await pool.query(AGENDA_SQL, [id, fechaQ.parse(req.query).fecha ?? null]);
+    const canchas = new Map<string, { id: string; nombre: string; tipo: string; franjas: unknown[] }>();
+    for (const f of rows) {
+      if (!canchas.has(f.cancha_id)) canchas.set(f.cancha_id, { id: f.cancha_id, nombre: f.cancha, tipo: f.tipo, franjas: [] });
+      canchas.get(f.cancha_id)!.franjas.push({
+        inicio: f.inicio, fin: f.fin, estado: f.estado, precio: f.precio, descuento_pct: f.descuento_pct,
+        reserva: f.reserva_id ? { id: f.reserva_id, codigo: f.codigo, origen: f.origen, cliente: f.cliente, pagado: f.pagado } : null,
+      });
+    }
+    return { canchas: [...canchas.values()] };
+  });
+
+  /** Números del día: ocupación, ingresos y comisión de la plataforma. */
+  app.get('/dueno/complejos/:id/resumen', async (req) => {
+    const { id } = uuid.parse(req.params);
+    await duenoDeComplejo(req.usuarioId, id);
+    const { rows } = await pool.query(
+      `with a as (${AGENDA_SQL})
+       select count(*) as franjas,
+              count(*) filter (where reserva_id is not null and origen <> 'bloqueo') as ocupadas,
+              count(*) filter (where origen = 'app') as reservas_app,
+              count(*) filter (where origen = 'manual') as reservas_manuales,
+              coalesce(sum(precio_total) filter (where origen in ('app', 'manual') and estado = 'ocupada'), 0) as ingresos,
+              coalesce(round(sum(precio_total * comision_pct / 100) filter (where origen = 'app' and estado = 'ocupada')), 0) as comision
+         from a`,
+      [id, fechaQ.parse(req.query).fecha ?? null],
+    );
+    const r = rows[0];
+    return { ...r, ocupacion_pct: r.franjas ? Math.round((r.ocupadas / r.franjas) * 100) : 0, neto: r.ingresos - r.comision };
+  });
+
+  app.post('/dueno/canchas/:id/reservas', async (req, reply) => {
+    const { id } = uuid.parse(req.params);
+    const b = z
+      .object({
+        inicio,
+        nombre_contacto: z.string().min(1).max(60),
+        telefono_contacto: z.string().max(20).optional(),
+        tipo: z.enum(['manual', 'bloqueo']).default('manual'),
+      })
+      .parse(req.body);
+    reply.code(201);
+    return reservaManual(req.usuarioId, id, b);
+  });
+
+  app.post('/dueno/reservas/:id/cancelar', async (req) => {
+    const { id } = uuid.parse(req.params);
+    const b = z.object({ relampago_pct: z.number().int().min(5).max(90).optional() }).parse(req.body ?? {});
+    return cancelarPorDueno(req.usuarioId, id, b.relampago_pct);
+  });
+
+  app.post('/dueno/canchas/:id/relampago', async (req, reply) => {
+    const { id } = uuid.parse(req.params);
+    const b = z.object({ inicio, descuento_pct: z.number().int().min(5).max(90) }).parse(req.body);
+    reply.code(201);
+    return lanzarRelampago(req.usuarioId, id, b.inicio, b.descuento_pct);
+  });
+
+  app.delete('/dueno/ofertas/:id', async (req) => {
+    const { id } = uuid.parse(req.params);
+    const { rows } = await pool.query(`select cancha_id from ofertas_relampago where id = $1`, [id]);
+    if (!rows[0]) throw noEncontrado('La oferta');
+    await duenoDeCancha(pool, req.usuarioId, rows[0].cancha_id);
+    await pool.query(`update ofertas_relampago set activa = false where id = $1`, [id]);
+    return { ok: true };
+  });
+}

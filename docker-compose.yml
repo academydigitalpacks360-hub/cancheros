@@ -1,0 +1,12 @@
+# Base de datos local para desarrollo: PostgreSQL 16 con PostGIS.
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: canchaya
+      POSTGRES_PASSWORD: canchaya
+      POSTGRES_DB: canchaya
+    ports: ["5432:5432"]
+    volumes: [datos:/var/lib/postgresql/data]
+volumes:
+  datos:

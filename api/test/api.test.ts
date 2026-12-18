@@ -105,6 +105,9 @@ describe('Cancha Ya API', () => {
     assert.equal(p.body.reserva.estado, 'confirmada');
     assert.equal(p.body.reserva.pagado, 27000);
     assert.equal(p.body.reserva.saldo, 63000);
+    const v = await api('GET', `/reservas/${reservaAna}`, jugador.token);
+    assert.equal(v.body.codigo, p.body.reserva.codigo);
+    assert.equal((await api('GET', `/reservas/${reservaAna}`, dueno.token)).status, 404);
     const d = await api('GET', `/canchas/${canchaId}/disponibilidad?fecha=${manana}`);
     assert.equal(d.body.franjas.find((f: { inicio: string }) => f.inicio === new Date(a(20)).toISOString()).estado, 'ocupada');
   });

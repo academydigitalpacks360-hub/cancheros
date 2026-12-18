@@ -1,0 +1,45 @@
+import { Tabs } from 'expo-router/js-tabs';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import { fuentes, useTema } from '@/lib/tema';
+
+const Icono = {
+  explorar: (c: string) => (
+    <Svg width={24} height={24} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={2}>
+      <Circle cx={11} cy={11} r={7} />
+      <Path d="m20 20-4-4" />
+    </Svg>
+  ),
+  reservas: (c: string) => (
+    <Svg width={24} height={24} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={2}>
+      <Rect x={3} y={5} width={18} height={16} rx={2} />
+      <Path d="M3 10h18M8 3v4M16 3v4" />
+    </Svg>
+  ),
+  cuenta: (c: string) => (
+    <Svg width={24} height={24} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={2}>
+      <Circle cx={12} cy={8} r={4} />
+      <Path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" />
+    </Svg>
+  ),
+};
+
+export default function Pestanas() {
+  const t = useTema();
+  const insets = useSafeAreaInsets();
+  return (
+    <Tabs
+      screenOptions={{
+        headerShown: false,
+        tabBarActiveTintColor: t.verde,
+        tabBarInactiveTintColor: t.apagado,
+        tabBarStyle: { backgroundColor: t.tarjeta, borderTopColor: t.linea, height: 62 + insets.bottom, paddingTop: 6 },
+        tabBarLabelStyle: { fontFamily: fuentes.semi, fontSize: 12, lineHeight: 16 },
+        sceneStyle: { backgroundColor: t.fondo },
+      }}>
+      <Tabs.Screen name="index" options={{ title: 'Explorar', tabBarIcon: ({ color }) => Icono.explorar(String(color)) }} />
+      <Tabs.Screen name="reservas" options={{ title: 'Mis reservas', tabBarIcon: ({ color }) => Icono.reservas(String(color)) }} />
+      <Tabs.Screen name="cuenta" options={{ title: 'Cuenta', tabBarIcon: ({ color }) => Icono.cuenta(String(color)) }} />
+    </Tabs>
+  );
+}

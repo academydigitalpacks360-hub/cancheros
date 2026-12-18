@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { pool } from '../db.js';
 import { AppError, noEncontrado } from '../errores.js';
 import { autenticar } from '../services/auth.js';
-import { COLUMNAS_RESERVA, apartar, cancelarPorJugador, pagar, soltar } from '../services/reservas.js';
+import { COLUMNAS_RESERVA, apartar, cancelarPorJugador, pagar, soltar, verReserva } from '../services/reservas.js';
 
 const uuid = z.object({ id: z.string().uuid() });
 
@@ -41,6 +41,12 @@ export async function rutasJugador(app: FastifyInstance) {
       [req.usuarioId],
     );
     return { reservas: rows };
+  });
+
+  app.get('/reservas/:id', async (req) => {
+    const r = await verReserva(uuid.parse(req.params).id);
+    if (!r || r.jugador_id !== req.usuarioId) throw noEncontrado('La reserva');
+    return r;
   });
 
   /** Paso 1: apartar la franja (queda bloqueada unos minutos). */

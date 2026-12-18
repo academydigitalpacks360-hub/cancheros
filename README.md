@@ -6,6 +6,7 @@ App para reservar canchas sintéticas: los dueños publican sus canchas y horari
 prototipo/   Prototipo navegable (HTML) del lado del jugador y del panel del dueño
 db/          Esquema PostgreSQL (migraciones) y datos de ejemplo
 api/         Backend: Node.js + TypeScript + Fastify
+app/         App móvil del jugador: Expo (React Native), ver app/README.md
 ```
 
 ## Cómo correrlo
@@ -68,5 +69,6 @@ Todos los errores responden `{ error, mensaje }` con un mensaje en español list
 
 - **Pagos**: `api/src/services/proveedorPagos.ts` trae una pasarela simulada. Hay que implementar la misma interfaz con Wompi o Mercado Pago, idealmente en modo *split*, para que la comisión y el pago al dueño se separen solos.
 - **SMS y push**: `api/src/services/mensajeria.ts` solo imprime en consola. Hay que conectarlo con Twilio o WhatsApp Business (códigos) y con Firebase Cloud Messaging (avisos).
+- **Panel web del dueño**: la API ya tiene todas las rutas; falta la interfaz (el prototipo muestra cómo se vería).
 - **Dividir el pago entre el equipo**: la tabla `participantes` ya existe, pero los endpoints quedan para la fase 2.
 - **Tareas de fondo**: `server.ts` vence apartados y envía avisos con `setInterval`. Con varias instancias del servidor, pásalas a un solo worker o a `pg_cron`.

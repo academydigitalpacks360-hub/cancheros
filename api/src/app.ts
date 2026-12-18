@@ -1,3 +1,4 @@
+import cors from '@fastify/cors';
 import Fastify from 'fastify';
 import { ZodError } from 'zod';
 import { config } from './config.js';
@@ -24,6 +25,9 @@ export function crearApp() {
     req.log.error(err);
     return reply.code(500).send({ error: 'error_interno', mensaje: 'Algo salió mal. Intenta de nuevo.' });
   });
+
+  // La app móvil no necesita CORS; la versión web de la app y el panel sí.
+  app.register(cors, { origin: process.env.CORS_ORIGIN?.split(',') ?? true, methods: ['GET', 'POST', 'PUT', 'DELETE'] });
 
   app.get('/salud', async () => ({ ok: true }));
   app.register(rutasPublicas);

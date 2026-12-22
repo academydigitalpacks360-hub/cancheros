@@ -35,11 +35,6 @@ services:
         generateValue: true
       - key: WEBHOOK_SECRET
         generateValue: true
-      - key: CORS_ORIGIN
-        fromService:
-          type: web
-          name: cancheros-panel
-          property: host
 
   - type: web
     name: cancheros-panel
@@ -48,8 +43,7 @@ services:
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
     envVars:
+      # Dirección PÚBLICA del servidor. Si Render le puso otro nombre a cancheros-api,
+      # cámbiala en cancheros-panel > Environment y vuelve a publicar el panel.
       - key: VITE_API_URL
-        fromService:
-          type: web
-          name: cancheros-api
-          property: host
+        value: https://cancheros-api.onrender.com

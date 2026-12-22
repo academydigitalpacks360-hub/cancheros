@@ -1,6 +1,6 @@
 /** Dirección de la API. Se configura con VITE_API_URL al construir el panel. */
 const url = import.meta.env.VITE_API_URL || 'http://localhost:3000';
-// Render entrega solo el dominio (cancheros-api.onrender.com): le ponemos https://.
+// Si la dirección viene sin https://, se lo ponemos.
 export const API_URL = /^https?:\/\//.test(url) ? url : `https://${url}`;
 
 const CLAVE = 'cancheros.panel.token';

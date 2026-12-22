@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cancha Ya prototipo</title>
+<title>Cancheros prototipo</title>
 <meta name="claude:search" content="Prototipo navegable de una app para reservar canchas sintéticas de fútbol, al estilo de una app de domicilios. A la izquierda, un teléfono donde el jugador busca canchas, ve horarios libres, aparta con anticipo y divide el pago. A la derecha, el panel del dueño con la agenda de sus canchas, reservas manuales y canchas relámpago con descuento. Fondo de césped verde a rayas, acentos naranja.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -140,7 +140,7 @@ select{min-height:44px;font-size:16px;border-radius:12px;border:1.5px solid var(
 </head>
 <body>
 <header class="top">
-  <div><h1>Cancha Ya</h1><p>Prototipo navegable: reserva de canchas sintéticas. Lo que haces en un lado aparece en el otro.</p></div>
+  <div><h1>Cancheros</h1><p>Prototipo navegable: reserva de canchas sintéticas. Lo que haces en un lado aparece en el otro.</p></div>
   <div class="seg" role="tablist"><button data-act="tab" data-t="player" id="tb-player">Jugador</button><button data-act="tab" data-t="owner" id="tb-owner">Dueño</button></div>
 </header>
 <main id="stage" data-tab="player">
@@ -291,7 +291,7 @@ const A={
  pay:()=>{const c=cOf(S.sel),h=S.hold.h,tot=price(c,h),paid=S.mode==='ant'?Math.round(tot*.3):tot,key=S.hold.key;
   S.book[key]={src:'app',who:'Tú',paid,total:tot,due:tot-paid,meth:S.meth,split:S.split,code:'CY-'+(4821+S.seq*137)};S.seq++;delete S.flash[key];S.hold=null;S.last=key;S.view='ok';
   log(`Nueva reserva por la app: ${c.cn} · ${c.n} a las ${hh(h)} (anticipo ${money(paid)})`)},
- copy:()=>{const b=S.book[S.last];const t=`¡Partido hoy! Únete y paga tu parte: canchaya.app/p/${b.code}`;
+ copy:()=>{const b=S.book[S.last];const t=`¡Partido hoy! Únete y paga tu parte: cancheros.app/p/${b.code}`;
   (navigator.clipboard?.writeText(t)??Promise.reject()).then(()=>$('cpy').textContent='Enlace copiado',()=>$('cpy').textContent=t);return 1},
  mycancel:d=>{const [cid,h]=d.k.split('-'),c=cOf(cid);delete S.book[d.k];log(`Tú cancelaste ${c.cn} · ${c.n} a las ${hh(+h)}; reembolso automático`)},
  toast:()=>{const t=S.toast;S.toast=null;S.tab='player';A.open({id:t.c});S.slot=t.h},

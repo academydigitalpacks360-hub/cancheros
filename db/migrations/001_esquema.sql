@@ -1,4 +1,4 @@
--- Cancha Ya: esquema inicial
+-- Cancheros: esquema inicial
 -- PostgreSQL 15+ con PostGIS. Montos en pesos enteros (COP). Horas en timestamptz;
 -- cada complejo guarda su zona horaria para armar las franjas en hora local.
 

@@ -63,7 +63,7 @@ after(async () => {
   await pool.end();
 });
 
-describe('Cancha Ya API', () => {
+describe('Cancheros API', () => {
   test('login con código por SMS', async () => {
     const me = await api('GET', '/me', jugador.token);
     assert.equal(me.body.nombre, 'Ana');
@@ -325,7 +325,7 @@ describe('Pasarelas reales (con respuestas simuladas, sin red)', () => {
       'GET https://api.mercadopago.com/v1/payments/\\d+': (_c, _h) => pagosMP[llamadas.at(-1)!.url.split('/').pop()!],
       'POST https://api.mercadopago.com/v1/payments/\\d+/refunds': () => ({ id: 777, status: 'approved' }),
     });
-    usarPasarela(crearMercadoPago({ accessToken: 'TEST-token', webhookSecret: 'secreto-mp', urlNotificacion: 'https://api.ejemplo.co/webhooks/pagos/mercadopago', urlRetorno: 'canchaya://pago', http }));
+    usarPasarela(crearMercadoPago({ accessToken: 'TEST-token', webhookSecret: 'secreto-mp', urlNotificacion: 'https://api.ejemplo.co/webhooks/pagos/mercadopago', urlRetorno: 'cancheros://pago', http }));
     assert.deepEqual((await api('GET', '/pagos/config')).body, { pasarela: 'mercadopago', metodos: [] });
 
     const r = await api('POST', '/reservas', jugador.token, { cancha_id: canchaId, inicio: a(16) });
@@ -393,7 +393,7 @@ describe('Pasarelas reales (con respuestas simuladas, sin red)', () => {
       'GET https://sandbox.wompi.co/v1/transactions/.+': () => ({ data: transacciones[Object.keys(transacciones)[0]] }),
     });
     const llaves = { publicKey: 'pub_test_abc', integritySecret: 'test_integrity_xyz', eventsSecret: 'test_events_123' };
-    usarPasarela(crearWompi({ ...llaves, urlRetorno: 'canchaya://pago', http }));
+    usarPasarela(crearWompi({ ...llaves, urlRetorno: 'cancheros://pago', http }));
 
     const r = await api('POST', '/reservas', jugador.token, { cancha_id: canchaId, inicio: a(18) });
     const p = await api('POST', `/reservas/${r.body.id}/pagar`, jugador.token, { modo: 'anticipo' });

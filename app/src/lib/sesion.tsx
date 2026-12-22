@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { Platform } from 'react-native';
 import { alCerrarSesion, fijarToken } from './api';
 
-const CLAVE = 'cancha-ya.token';
+const CLAVE = 'cancheros.token';
 
 // En el celular el token va al llavero seguro; en la web, a localStorage.
 const almacen = {

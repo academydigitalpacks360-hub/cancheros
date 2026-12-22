@@ -8,7 +8,7 @@ import { rutasDueno } from './routes/dueno.js';
 import { rutasJugador } from './routes/jugador.js';
 import { rutasPublicas } from './routes/publico.js';
 
-/** Render entrega solo el dominio (cancha-ya-panel.onrender.com); el navegador manda https://. */
+/** Render entrega solo el dominio (cancheros-panel.onrender.com); el navegador manda https://. */
 const conProtocolo = (o: string) => (/^https?:\/\//.test(o.trim()) ? o.trim() : `https://${o.trim()}`);
 
 export function crearApp() {

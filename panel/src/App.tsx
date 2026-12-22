@@ -69,7 +69,7 @@ function Panel({ salir }: { salir: () => void }) {
         <div className="top-in">
           <div className="marca">
             <img src="/favicon.svg" alt="" width={34} height={34} />
-            Cancha Ya
+            Cancheros
           </div>
           {complejos && complejos.length > 0 && !creando && (
             <select aria-label="Complejo" value={actual ?? ''} onChange={(e) => e.target.value === '+' ? setCreando(true) : setActual(e.target.value)}>

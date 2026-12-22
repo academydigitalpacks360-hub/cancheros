@@ -37,7 +37,7 @@ export function Entrar({ alEntrar }: { alEntrar: (token: string) => void }) {
     <div className="entrar">
       <div className="arte">
         <div>
-          <h1>Cancha Ya<br />para complejos</h1>
+          <h1>Cancheros<br />para complejos</h1>
           <p>Tu agenda, las reservas de la app y las de WhatsApp en un solo lugar.</p>
         </div>
       </div>

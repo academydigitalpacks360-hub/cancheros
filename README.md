@@ -1,4 +1,4 @@
-# Cancha Ya
+# Cancheros
 
 App para reservar canchas sintéticas: los dueños publican sus canchas y horarios, los jugadores las apartan y pagan desde el celular.
 

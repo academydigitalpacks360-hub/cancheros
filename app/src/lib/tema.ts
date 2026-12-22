@@ -1,6 +1,6 @@
 import { useColorScheme } from 'react-native';
 
-export const APP_NOMBRE = 'Cancha Ya';
+export const APP_NOMBRE = 'Cancheros';
 
 const paletas = {
   light: { fondo: '#f6f7f3', tarjeta: '#ffffff', suave: '#eef2ec', tinta: '#0e1f15', apagado: '#56675b', linea: '#d3dcd5', avisoFondo: '#fff1e8', avisoTinta: '#8a3300', errorFondo: '#fdecea', errorTinta: '#8b1d14', naranjaTexto: '#c24600' },

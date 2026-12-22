@@ -48,7 +48,7 @@ export function crearMercadoPago(o: {
         // El checkout vence con el apartado: no se puede pagar una franja que ya se liberó.
         expires: true,
         expiration_date_to: expiraEn.toISOString(),
-        statement_descriptor: 'CANCHAYA',
+        statement_descriptor: 'CANCHEROS',
       });
       return { aprobado: false, refPasarela: null, checkoutUrl: pref.init_point };
     },

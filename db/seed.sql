@@ -1,7 +1,7 @@
 -- Datos de ejemplo (inventados). Coordenadas en el norte de Bogotá.
 begin;
 insert into usuarios (id, nombre, telefono, es_admin) values
-  ('00000000-0000-0000-0000-000000000001', 'Admin Cancha Ya', '+573000000001', true),
+  ('00000000-0000-0000-0000-000000000001', 'Admin Cancheros', '+573000000001', true),
   ('00000000-0000-0000-0000-000000000002', 'Dueño de ejemplo', '+573000000002', false),
   ('00000000-0000-0000-0000-000000000003', 'Jugador de ejemplo', '+573000000003', false)
 on conflict do nothing;

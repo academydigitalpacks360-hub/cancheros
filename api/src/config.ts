@@ -35,7 +35,7 @@ export const config = {
   /** URL pública de esta API (la pasarela le manda los avisos de pago). */
   apiUrlPublica: e('API_URL_PUBLICA') || `http://localhost:${process.env.PORT ?? 3000}`,
   /** Adónde vuelve el jugador cuando termina de pagar en la pasarela. */
-  urlRetornoPago: e('URL_RETORNO_PAGO') || 'canchaya://pago',
+  urlRetornoPago: e('URL_RETORNO_PAGO') || 'cancheros://pago',
   simulado: { secreto: process.env.WEBHOOK_SECRET ?? 'webhook-solo-para-desarrollo' },
   mercadopago: { accessToken: e('MP_ACCESS_TOKEN'), webhookSecret: e('MP_WEBHOOK_SECRET') },
   wompi: {

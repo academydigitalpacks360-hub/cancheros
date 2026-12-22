@@ -13,7 +13,7 @@ on:
         default: android
       api_url:
         description: Dirección del servidor publicado
-        default: https://cancha-ya-api.onrender.com
+        default: https://cancheros-api.onrender.com
 
 jobs:
   build:

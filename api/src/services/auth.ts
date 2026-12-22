@@ -29,7 +29,7 @@ export async function solicitarOtp(telefono: string) {
     `insert into otp_codigos (telefono, codigo_hash, expira_en) values ($1, $2, now() + make_interval(mins => $3))`,
     [telefono, hash(telefono, codigo), config.otpMinutos],
   );
-  await mensajeria.sms(telefono, `Tu código de Cancha Ya es ${codigo}`);
+  await mensajeria.sms(telefono, `Tu código de Cancheros es ${codigo}`);
   return config.env === 'production' && !config.modoPruebas ? {} : { codigo_dev: codigo };
 }
 

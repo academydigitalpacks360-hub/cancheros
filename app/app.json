@@ -1,15 +1,15 @@
 {
   "expo": {
-    "name": "Cancha Ya",
-    "slug": "cancha-ya",
+    "name": "Cancheros",
+    "slug": "cancheros",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "canchaya",
+    "scheme": "cancheros",
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon",
-      "bundleIdentifier": "co.canchaya.app"
+      "bundleIdentifier": "co.cancheros.app"
     },
     "android": {
       "adaptiveIcon": {
@@ -19,7 +19,7 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "co.canchaya.app",
+      "package": "co.cancheros.app",
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION"

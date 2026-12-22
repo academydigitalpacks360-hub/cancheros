@@ -59,6 +59,7 @@ Apple no deja instalar apps de prueba sin su programa de desarrolladores (**99 U
 
 ## Qué probar
 - **Como jugador (app):** buscar cancha, apartar, pagar (simulado), ver "Mis reservas", cancelar.
+- **Como administrador (panel, celular 3000000001):** pestaña *Administración* para aprobar complejos nuevos. Ojo: en modo pruebas cualquiera puede entrar con ese número.
 - **Como dueño (panel, celular 3000000002):** ver la reserva aparecer en la agenda, registrar una reserva de WhatsApp, cancelar una y lanzarla como "relámpago".
 - Hazlo con dos celulares a la vez: si uno aparta una franja, en el otro debe verse ocupada.
 

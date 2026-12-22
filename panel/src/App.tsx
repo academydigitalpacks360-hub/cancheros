@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { alCerrarSesion, api, mensajeDe, sesion, type Complejo } from './api';
+import { Admin } from './Admin';
 import { Agenda } from './Agenda';
 import { Ajustes } from './Ajustes';
 import { Canchas } from './Canchas';
@@ -7,16 +8,17 @@ import { CrearComplejo } from './CrearComplejo';
 import { Entrar } from './Entrar';
 import { Aviso, Toast } from './ui';
 
-type Vista = 'agenda' | 'canchas' | 'ajustes';
+type Vista = 'agenda' | 'canchas' | 'ajustes' | 'admin';
 const VISTAS: { id: Vista; nombre: string }[] = [
   { id: 'agenda', nombre: 'Agenda' },
   { id: 'canchas', nombre: 'Canchas y horarios' },
   { id: 'ajustes', nombre: 'Ajustes' },
 ];
+const ADMIN = { id: 'admin' as Vista, nombre: 'Administración' };
 
 const vistaInicial = (): Vista => {
   const h = location.hash.slice(1);
-  return VISTAS.some((v) => v.id === h) ? (h as Vista) : 'agenda';
+  return [...VISTAS, ADMIN].some((v) => v.id === h) ? (h as Vista) : 'agenda';
 };
 
 export default function App() {
@@ -38,11 +40,16 @@ function Panel({ salir }: { salir: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [creando, setCreando] = useState(false);
+  const [esAdmin, setEsAdmin] = useState(false);
 
   const cargar = useCallback(async (elegir?: string) => {
     setError(null);
     try {
-      const r = await api<{ complejos: Complejo[] }>('/dueno/complejos');
+      const [r, me] = await Promise.all([
+        api<{ complejos: Complejo[] }>('/dueno/complejos'),
+        api<{ es_admin: boolean }>('/me'),
+      ]);
+      setEsAdmin(me.es_admin);
       setComplejos(r.complejos);
       setActual((a) => elegir ?? (a && r.complejos.some((c) => c.id === a) ? a : (r.complejos[0]?.id ?? null)));
     } catch (e) {
@@ -79,10 +86,10 @@ function Panel({ salir }: { salir: () => void }) {
           )}
           <button className="salir" onClick={salir}>Cerrar sesión</button>
         </div>
-        {complejo && !creando && (
+        {(complejo || esAdmin) && !creando && (
           <nav className="pestanas" role="tablist">
-            {VISTAS.map((v) => (
-              <button key={v.id} role="tab" aria-selected={vista === v.id} onClick={() => irA(v.id)}>{v.nombre}</button>
+            {[...(complejo ? VISTAS : []), ...(esAdmin ? [ADMIN] : [])].map((v) => (
+              <button key={v.id} role="tab" aria-selected={vista === v.id || (v.id === 'admin' && !complejo)} onClick={() => irA(v.id)}>{v.nombre}</button>
             ))}
           </nav>
         )}
@@ -91,6 +98,8 @@ function Panel({ salir }: { salir: () => void }) {
         {error && <Aviso texto={error} accion={{ titulo: 'Reintentar', fn: () => cargar() }} />}
         {!complejos ? (
           !error && <p className="apagado">Cargando…</p>
+        ) : esAdmin && (vista === 'admin' || (!complejo && !creando)) ? (
+          <Admin avisar={setToast} alCambiar={() => cargar()} />
         ) : complejos.length === 0 || creando ? (
           <CrearComplejo
             primero={complejos.length === 0}

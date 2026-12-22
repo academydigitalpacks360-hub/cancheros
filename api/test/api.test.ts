@@ -439,3 +439,52 @@ describe('Pasarelas reales (con respuestas simuladas, sin red)', () => {
     assert.equal((await pool.query(`select pagado from reservas where id = $1`, [r.body.id])).rows[0].pagado, 0);
   });
 });
+
+describe('Cromo del jugador', () => {
+  test('número y posición al registrarse, y edición del perfil', async () => {
+    const telefono = '+573009998877';
+    const otp = await api('POST', '/auth/otp', undefined, { telefono });
+    const v = await api('POST', '/auth/verificar', undefined, { telefono, codigo: otp.body.codigo_dev, nombre: 'Juan', numero_camiseta: 10, posicion: 'delantero' });
+    assert.equal(v.status, 200, JSON.stringify(v.body));
+    const me = await api('GET', '/me', v.body.token);
+    assert.equal(me.body.numero_camiseta, 10);
+    assert.equal(me.body.posicion, 'delantero');
+    assert.equal(me.body.foto_url, null);
+
+    assert.equal((await api('POST', '/auth/verificar', undefined, { telefono, codigo: '000000', numero_camiseta: 100 })).status, 400);
+    assert.equal((await api('POST', '/auth/verificar', undefined, { telefono, codigo: '000000', posicion: 'portero' })).status, 400);
+
+    const p = await api('PATCH', '/me', v.body.token, { numero_camiseta: 7, posicion: 'mediocampista', nombre: 'Juan Pablo' });
+    assert.equal(p.status, 200);
+    assert.deepEqual([p.body.numero_camiseta, p.body.posicion, p.body.nombre], [7, 'mediocampista', 'Juan Pablo']);
+    assert.equal((await api('PATCH', '/me', v.body.token, { numero_camiseta: null })).body.numero_camiseta, null);
+    // No se pueden cambiar otros campos (como volverse admin).
+    assert.equal((await api('PATCH', '/me', v.body.token, { es_admin: true })).status, 400);
+  });
+
+  test('subir, ver y quitar la foto', async () => {
+    const j = await nuevoUsuario('Foto');
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(500, 7)]);
+    const f = await api('PUT', '/me/foto', j.token, { imagen: jpeg.toString('base64') });
+    assert.equal(f.status, 200, JSON.stringify(f.body));
+    assert.match(f.body.foto_url, new RegExp(`^/usuarios/${j.id}/foto\\?v=1$`));
+
+    const img = await app.inject({ method: 'GET', url: f.body.foto_url });
+    assert.equal(img.statusCode, 200);
+    assert.equal(img.headers['content-type'], 'image/jpeg');
+    assert.deepEqual(img.rawPayload, jpeg);
+
+    // Una foto nueva cambia la dirección, para que el celular no muestre la vieja.
+    const f2 = await api('PUT', '/me/foto', j.token, { imagen: 'data:image/jpeg;base64,' + jpeg.toString('base64') });
+    assert.match(f2.body.foto_url, /\?v=2$/);
+
+    const mala = await api('PUT', '/me/foto', j.token, { imagen: Buffer.alloc(500, 1).toString('base64') });
+    assert.equal(mala.status, 400);
+    assert.equal(mala.body.error, 'foto_invalida');
+    assert.equal((await api('PUT', '/me/foto', undefined, { imagen: jpeg.toString('base64') })).status, 401);
+
+    const q = await api('DELETE', '/me/foto', j.token);
+    assert.equal(q.body.foto_url, null);
+    assert.equal((await app.inject({ method: 'GET', url: `/usuarios/${j.id}/foto` })).statusCode, 404);
+  });
+});

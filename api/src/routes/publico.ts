@@ -4,12 +4,24 @@ import { pool } from '../db.js';
 import { noEncontrado } from '../errores.js';
 import { solicitarOtp, verificarOtp } from '../services/auth.js';
 import { metodosEnApp, pasarela } from '../services/pasarelas/index.js';
+import { numeroCamiseta, posicion } from '../services/perfil.js';
 
 const telefono = z.string().regex(/^\+[0-9]{8,15}$/, 'Usa el formato internacional, por ejemplo +573001234567');
 const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Usa el formato AAAA-MM-DD');
 
 export async function rutasPublicas(app: FastifyInstance) {
   /** Qué pasarela está activa y si el jugador elige el método en la app o en la pasarela. */
+  /** Foto del cromo de un jugador. La URL lleva la versión, así que se puede guardar en caché. */
+  app.get('/usuarios/:id/foto', async (req, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const { rows } = await pool.query(`select tipo, imagen from fotos_perfil where usuario_id = $1`, [id]);
+    if (!rows[0]) throw noEncontrado('La foto');
+    return reply
+      .header('content-type', rows[0].tipo)
+      .header('cache-control', 'public, max-age=31536000, immutable')
+      .send(rows[0].imagen);
+  });
+
   app.get('/pagos/config', async () => ({ pasarela: pasarela().nombre, metodos: metodosEnApp() }));
 
   app.post('/auth/otp', async (req) => {
@@ -18,8 +30,16 @@ export async function rutasPublicas(app: FastifyInstance) {
   });
 
   app.post('/auth/verificar', async (req) => {
-    const b = z.object({ telefono, codigo: z.string().length(6), nombre: z.string().min(1).max(60).optional() }).parse(req.body);
-    return verificarOtp(b.telefono, b.codigo, b.nombre);
+    const b = z
+      .object({
+        telefono,
+        codigo: z.string().length(6),
+        nombre: z.string().trim().min(1).max(60).optional(),
+        numero_camiseta: numeroCamiseta.optional(),
+        posicion: posicion.optional(),
+      })
+      .parse(req.body);
+    return verificarOtp(b.telefono, b.codigo, b.nombre, { numero: b.numero_camiseta, posicion: b.posicion });
   });
 
   /** Buscar canchas cerca. Con ahora=true, solo las que tienen algo libre en las próximas 3 horas. */

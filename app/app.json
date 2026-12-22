@@ -45,6 +45,14 @@
         {
           "locationWhenInUsePermission": "Usamos tu ubicación para mostrarte las canchas más cercanas y avisarte de canchas con descuento cerca de ti."
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Usamos tus fotos para que elijas la foto de tu cromo de jugador.",
+          "cameraPermission": "Usamos la cámara para que te tomes la foto de tu cromo de jugador.",
+          "microphonePermission": false
+        }
       ]
     ],
     "experiments": {

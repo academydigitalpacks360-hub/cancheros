@@ -36,6 +36,7 @@ function Navegacion() {
           <Stack.Screen name="cancha/[id]" />
           <Stack.Screen name="pagar/[id]" options={{ gestureEnabled: false }} />
           <Stack.Screen name="confirmada/[id]" options={{ gestureEnabled: false }} />
+          <Stack.Screen name="cromo" />
         </Stack.Protected>
       </Stack>
     </>

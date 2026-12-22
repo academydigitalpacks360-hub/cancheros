@@ -4,6 +4,7 @@ import { pool } from '../db.js';
 import { AppError, noEncontrado } from '../errores.js';
 import { autenticar } from '../services/auth.js';
 import { metodosEnApp } from '../services/pasarelas/index.js';
+import { guardarFoto, numeroCamiseta, posicion, quitarFoto, verPerfil } from '../services/perfil.js';
 import { COLUMNAS_RESERVA, apartar, cancelarPorJugador, pagar, soltar, verReserva } from '../services/reservas.js';
 
 const uuid = z.object({ id: z.string().uuid() });
@@ -11,11 +12,35 @@ const uuid = z.object({ id: z.string().uuid() });
 export async function rutasJugador(app: FastifyInstance) {
   app.addHook('preHandler', autenticar);
 
-  app.get('/me', async (req) => {
-    const { rows } = await pool.query(`select id, nombre, telefono, email, es_admin from usuarios where id = $1`, [req.usuarioId]);
-    if (!rows[0]) throw noEncontrado('El usuario');
-    return rows[0];
+  app.get('/me', async (req) => verPerfil(req.usuarioId));
+
+  /** Datos del cromo del jugador. Null borra el número o la posición. */
+  app.patch('/me', async (req) => {
+    const b = z
+      .object({
+        nombre: z.string().trim().min(1).max(60).optional(),
+        numero_camiseta: numeroCamiseta.nullable().optional(),
+        posicion: posicion.nullable().optional(),
+      })
+      .strict()
+      .parse(req.body);
+    const campos = Object.entries(b).filter(([, v]) => v !== undefined);
+    if (campos.length) {
+      await pool.query(
+        `update usuarios set ${campos.map(([k], i) => `${k} = $${i + 2}`).join(', ')} where id = $1`,
+        [req.usuarioId, ...campos.map(([, v]) => v)],
+      );
+    }
+    return verPerfil(req.usuarioId);
   });
+
+  /** Foto del cromo, en base64 (la app la manda ya recortada y reducida). */
+  app.put('/me/foto', { bodyLimit: 3_000_000 }, async (req) => {
+    const b = z.object({ imagen: z.string().min(100) }).parse(req.body);
+    return guardarFoto(req.usuarioId, b.imagen);
+  });
+
+  app.delete('/me/foto', async (req) => quitarFoto(req.usuarioId));
 
   app.put('/me/ubicacion', async (req) => {
     const b = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).parse(req.body);

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { DibujoCancha } from '@/components/Cancha';
+import { CampoNumero, numeroDe, SelectorPosicion } from '@/components/PerfilJugador';
 import { Aviso, Boton, Pantalla, T } from '@/components/ui';
-import { api, mensajeDe, type Usuario } from '@/lib/api';
+import { api, mensajeDe, type Posicion, type Usuario } from '@/lib/api';
 import { useSesion } from '@/lib/sesion';
 import { APP_NOMBRE, fuentes, useTema } from '@/lib/tema';
 
@@ -13,6 +14,8 @@ export default function Entrar() {
   const [paso, setPaso] = useState<'telefono' | 'codigo'>('telefono');
   const [numero, setNumero] = useState('');
   const [nombre, setNombre] = useState('');
+  const [camiseta, setCamiseta] = useState('');
+  const [posicion, setPosicion] = useState<Posicion | null>(null);
   const [codigo, setCodigo] = useState('');
   const [codigoDev, setCodigoDev] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +44,13 @@ export default function Entrar() {
     try {
       const r = await api<{ token: string; usuario: Usuario }>('/auth/verificar', {
         method: 'POST',
-        body: { telefono, codigo, ...(nombre.trim() ? { nombre: nombre.trim() } : {}) },
+        body: {
+          telefono,
+          codigo,
+          ...(nombre.trim() ? { nombre: nombre.trim() } : {}),
+          ...(camiseta ? { numero_camiseta: numeroDe(camiseta) } : {}),
+          ...(posicion ? { posicion } : {}),
+        },
       });
       await entrar(r.token);
     } catch (e) {
@@ -81,6 +90,11 @@ export default function Entrar() {
               </View>
               <T v="etiqueta">Tu nombre (si es tu primera vez)</T>
               <TextInput value={nombre} onChangeText={setNombre} placeholder="Ej. Ana" placeholderTextColor={t.apagado} autoComplete="name" style={entrada} accessibilityLabel="Tu nombre" />
+              <T v="etiqueta">Número de camiseta (opcional)</T>
+              <CampoNumero valor={camiseta} alCambiar={setCamiseta} />
+              <T v="etiqueta">¿En qué posición juegas? (opcional)</T>
+              <SelectorPosicion valor={posicion} alCambiar={setPosicion} />
+              <T v="pequeno" apagado style={{ marginTop: -8, marginBottom: 12 }}>Salen en tu cromo de jugador. Puedes cambiarlos después en Cuenta.</T>
               {error && <Aviso texto={error} />}
               <Boton titulo="Enviarme el código" onPress={pedirCodigo} deshabilitado={!numeroValido} cargando={cargando} style={{ marginTop: 8 }} />
             </>

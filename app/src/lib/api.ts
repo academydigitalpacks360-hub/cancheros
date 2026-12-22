@@ -116,8 +116,18 @@ export interface Reserva {
   direccion?: string;
 }
 
+export type Posicion = 'arquero' | 'defensa' | 'mediocampista' | 'delantero';
+
 export interface Usuario {
   id: string;
   nombre: string;
   telefono: string;
+  es_admin?: boolean;
+  numero_camiseta?: number | null;
+  posicion?: Posicion | null;
+  /** Relativa a la API (usa urlApi). Null si no tiene foto. */
+  foto_url?: string | null;
 }
+
+/** Dirección completa de algo que sirve la API, como la foto del cromo. */
+export const urlApi = (ruta: string) => API_URL + ruta;

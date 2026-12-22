@@ -34,7 +34,12 @@ export async function solicitarOtp(telefono: string) {
 }
 
 /** Verifica el código; crea la cuenta si es la primera vez. Devuelve un token JWT. */
-export async function verificarOtp(telefono: string, codigo: string, nombre?: string) {
+export async function verificarOtp(
+  telefono: string,
+  codigo: string,
+  nombre?: string,
+  perfil: { numero?: number; posicion?: string } = {},
+) {
   const { rows } = await pool.query(
     `select * from otp_codigos where telefono = $1 and not usado and expira_en > now()
       order by creado_en desc limit 1`,
@@ -54,6 +59,11 @@ export async function verificarOtp(telefono: string, codigo: string, nombre?: st
      on conflict (telefono) do update set nombre = case when usuarios.nombre = '' then excluded.nombre else usuarios.nombre end
      returning id, nombre, telefono, es_admin`,
     [telefono, nombre ?? null],
+  );
+  // Número y posición del registro: solo se fijan si el jugador aún no los tenía.
+  await pool.query(
+    `update usuarios set numero_camiseta = coalesce(numero_camiseta, $2), posicion = coalesce(posicion, $3) where id = $1`,
+    [u.rows[0].id, perfil.numero ?? null, perfil.posicion ?? null],
   );
   const usuario = u.rows[0];
   return { token: firmarToken(usuario.id), usuario };

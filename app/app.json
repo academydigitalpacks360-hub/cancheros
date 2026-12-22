@@ -50,6 +50,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "owner": "cancheros",
+    "extra": {
+      "eas": {
+        "projectId": "593e95af-a5e9-4212-a502-c91c272ea0be"
+      }
     }
   }
 }

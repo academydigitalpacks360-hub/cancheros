@@ -131,3 +131,44 @@ export interface Usuario {
 
 /** Dirección completa de algo que sirve la API, como la foto del cromo. */
 export const urlApi = (ruta: string) => API_URL + ruta;
+
+// ------------------------------------------------------------------ modo dueño
+
+export interface ComplejoDueno {
+  id: string;
+  nombre: string;
+  direccion: string;
+  ciudad: string;
+  telefono: string | null;
+  aprobado: boolean;
+  comision_pct: number;
+  canchas: number;
+}
+
+export type EstadoFranja = 'libre' | 'ocupada' | 'en_pago' | 'relampago' | 'pasada';
+
+export interface FranjaAgenda {
+  inicio: string;
+  fin: string;
+  estado: EstadoFranja;
+  precio: number;
+  descuento_pct: number;
+  oferta_id: string | null;
+  reserva: { id: string; codigo: string; origen: 'app' | 'manual' | 'bloqueo'; cliente: string | null; pagado: number } | null;
+}
+
+export interface CanchaAgenda {
+  id: string;
+  nombre: string;
+  tipo: TipoCancha;
+  franjas: FranjaAgenda[];
+}
+
+export interface ResumenDia {
+  reservas_app: number;
+  reservas_manuales: number;
+  ingresos: number;
+  comision: number;
+  neto: number;
+  ocupacion_pct: number;
+}

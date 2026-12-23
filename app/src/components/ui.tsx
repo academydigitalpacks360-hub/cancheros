@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type KeyboardTypeOptions, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { fuentes, useTema } from '@/lib/tema';
 
@@ -109,7 +109,37 @@ export function Fila({ izq, der }: { izq: string; der: string }) {
   );
 }
 
+/** Campo de texto con su etiqueta. */
+export function Campo({ etiqueta, valor, alCambiar, placeholder, teclado, max, ayuda }: {
+  etiqueta: string;
+  valor: string;
+  alCambiar: (v: string) => void;
+  placeholder?: string;
+  teclado?: KeyboardTypeOptions;
+  max?: number;
+  ayuda?: string;
+}) {
+  const t = useTema();
+  return (
+    <View style={{ marginBottom: 14 }}>
+      <T v="etiqueta">{etiqueta}</T>
+      <TextInput
+        value={valor}
+        onChangeText={alCambiar}
+        placeholder={placeholder}
+        placeholderTextColor={t.apagado}
+        keyboardType={teclado}
+        maxLength={max}
+        accessibilityLabel={etiqueta}
+        style={[e.entrada, { backgroundColor: t.tarjeta, borderColor: t.linea, color: t.tinta }]}
+      />
+      {ayuda && <T v="pequeno" apagado style={{ marginTop: 4 }}>{ayuda}</T>}
+    </View>
+  );
+}
+
 const e = StyleSheet.create({
+  entrada: { minHeight: 50, borderRadius: 12, borderWidth: 1.5, paddingHorizontal: 14, fontSize: 17, fontFamily: fuentes.media, marginTop: 6 },
   boton: { minHeight: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
   chip: { minHeight: 40, paddingHorizontal: 16, borderRadius: 999, justifyContent: 'center' },
   aviso: { borderRadius: 12, padding: 12, flexDirection: 'row', gap: 12, alignItems: 'center', marginVertical: 8 },

@@ -1,16 +1,24 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Cromo } from '@/components/Cromo';
 import { Boton, Fila, Pantalla, T } from '@/components/ui';
 import { api, urlApi, type Usuario } from '@/lib/api';
+import { useModo, type Modo } from '@/lib/modo';
 import { useSesion } from '@/lib/sesion';
-import { useTema } from '@/lib/tema';
+import { fuentes, useTema } from '@/lib/tema';
 
 export default function Cuenta() {
   const t = useTema();
   const { salir } = useSesion();
   const [u, setU] = useState<Usuario | null>(null);
+  const { modo, cambiar } = useModo();
+
+  const elegirModo = (m: Modo) => {
+    if (m === modo) return;
+    cambiar(m);
+    router.navigate(m === 'dueno' ? '/agenda' : '/');
+  };
 
   // Se recarga al volver de editar el cromo.
   useFocusEffect(useCallback(() => {
@@ -21,6 +29,23 @@ export default function Cuenta() {
     <Pantalla>
       <ScrollView contentContainerStyle={e.contenido}>
         <T v="titulo" style={{ marginTop: 8, marginBottom: 14 }}>Tu cuenta</T>
+
+        {/* Una sola app: el jugador reserva y el dueño administra su complejo. */}
+        <View style={[e.selector, { backgroundColor: t.suave }]} accessibilityRole="radiogroup">
+          {([['jugador', '⚽  Modo jugador'], ['dueno', '🏟️  Modo dueño de cancha']] as const).map(([m, texto]) => (
+            <Pressable
+              key={m}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: modo === m }}
+              onPress={() => elegirModo(m)}
+              style={[e.opcion, modo === m && { backgroundColor: t.verde }]}>
+              <T v="etiqueta" color={modo === m ? t.blanco : t.tinta} style={{ textAlign: 'center', fontFamily: fuentes.negrita }}>{texto}</T>
+            </Pressable>
+          ))}
+        </View>
+        <T v="pequeno" apagado style={{ marginBottom: 18, textAlign: 'center' }}>
+          {modo === 'jugador' ? '¿Tienes canchas? Pasa al modo dueño para manejar tu agenda.' : 'Estás en modo dueño: en "Mi complejo" ves y manejas tu agenda.'}
+        </T>
         {u && (
           <View style={e.cromo}>
             <Cromo nombre={u.nombre} numero={u.numero_camiseta} posicion={u.posicion} foto={u.foto_url ? urlApi(u.foto_url) : null} ancho={230} />
@@ -41,5 +66,7 @@ export default function Cuenta() {
 const e = StyleSheet.create({
   contenido: { padding: 18, paddingTop: 4, maxWidth: 640, width: '100%', alignSelf: 'center' },
   cromo: { alignItems: 'center', marginBottom: 20 },
+  selector: { flexDirection: 'row', borderRadius: 14, padding: 4, gap: 4, marginBottom: 8 },
+  opcion: { flex: 1, minHeight: 48, borderRadius: 11, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
   caja: { borderRadius: 14, paddingHorizontal: 14, paddingVertical: 4 },
 });

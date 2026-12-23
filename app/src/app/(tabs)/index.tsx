@@ -1,10 +1,11 @@
-import { router, useFocusEffect } from 'expo-router';
+import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { DibujoCancha } from '@/components/Cancha';
 import { Aviso, Cargando, Chip, Pantalla, T } from '@/components/ui';
 import { api, mensajeDe, type CanchaResumen, type TipoCancha } from '@/lib/api';
 import { hora, pesos } from '@/lib/formato';
+import { useModo } from '@/lib/modo';
 import { preferencia } from '@/lib/preferencias';
 import { useTema } from '@/lib/tema';
 import { useUbicacion } from '@/lib/ubicacion';
@@ -15,7 +16,13 @@ const DISTANCIAS = [2, 5, 10, 15, 25, 50];
 const CLAVE_DISTANCIA = 'cancheros.distancia';
 
 /** Buscar canchas cerca, con filtro por tipo y el modo "Jugar ya". */
-export default function Explorar() {
+/** En modo dueño, la app abre directo en la agenda del complejo. */
+export default function Inicio() {
+  const { modo } = useModo();
+  return modo === 'dueno' ? <Redirect href="/agenda" /> : <Explorar />;
+}
+
+function Explorar() {
   const t = useTema();
   const ubicacion = useUbicacion();
   const [tipo, setTipo] = useState<TipoCancha | 'todas'>('todas');

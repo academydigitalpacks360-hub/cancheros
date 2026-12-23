@@ -5,6 +5,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ProveedorModo, useModo } from '@/lib/modo';
 import { ProveedorSesion, useSesion } from '@/lib/sesion';
 import { useTema } from '@/lib/tema';
 
@@ -13,10 +14,11 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 function Navegacion() {
   const { listo, token } = useSesion();
   const t = useTema();
+  const modo = useModo();
   const [fuentesListas, errorFuentes] = useFonts({
     Barlow_400Regular, Barlow_500Medium, Barlow_600SemiBold, Barlow_700Bold, BarlowCondensed_700Bold,
   });
-  const visible = listo && (fuentesListas || !!errorFuentes);
+  const visible = listo && modo.listo && (fuentesListas || !!errorFuentes);
 
   useEffect(() => {
     if (visible) SplashScreen.hideAsync().catch(() => {});
@@ -47,7 +49,9 @@ export default function Raiz() {
   return (
     <SafeAreaProvider>
       <ProveedorSesion>
-        <Navegacion />
+        <ProveedorModo>
+          <Navegacion />
+        </ProveedorModo>
       </ProveedorSesion>
     </SafeAreaProvider>
   );

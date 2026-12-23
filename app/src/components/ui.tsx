@@ -21,6 +21,7 @@ export function T({ v = 'cuerpo', apagado, color, style, children, ...p }: {
   style?: StyleProp<TextStyle>;
   children: ReactNode;
   numberOfLines?: number;
+  onPress?: () => void;
 }) {
   const t = useTema();
   return (

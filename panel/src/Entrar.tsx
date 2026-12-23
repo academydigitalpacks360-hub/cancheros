@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { api, mensajeDe } from './api';
-import { Aviso } from './ui';
+import { API_URL, api, mensajeDe } from './api';
+import { Aviso, Pie } from './ui';
 
 /** Entrada con celular + código por SMS (la misma cuenta que usa la app). */
 export function Entrar({ alEntrar }: { alEntrar: (token: string) => void }) {
@@ -10,6 +10,7 @@ export function Entrar({ alEntrar }: { alEntrar: (token: string) => void }) {
   const [codigoDev, setCodigoDev] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
+  const [acepta, setAcepta] = useState(false);
   const limpio = numero.replace(/\D/g, '');
   const telefono = '+57' + limpio;
 
@@ -23,7 +24,7 @@ export function Entrar({ alEntrar }: { alEntrar: (token: string) => void }) {
         setCodigoDev(r.codigo_dev ?? null);
         setPaso('codigo');
       } else {
-        const r = await api<{ token: string }>('/auth/verificar', { method: 'POST', body: { telefono, codigo } });
+        const r = await api<{ token: string }>('/auth/verificar', { method: 'POST', body: { telefono, codigo, acepta_terminos: true } });
         alEntrar(r.token);
       }
     } catch (err) {
@@ -52,7 +53,14 @@ export function Entrar({ alEntrar }: { alEntrar: (token: string) => void }) {
                 <span style={{ fontWeight: 700, padding: '0 4px' }}>+57</span>
                 <input id="tel" type="tel" inputMode="tel" autoComplete="tel" placeholder="300 123 4567" value={numero} onChange={(e) => setNumero(e.target.value)} />
               </div>
-              <button className="btn ancho" disabled={!/^3\d{9}$/.test(limpio) || cargando}>{cargando ? 'Enviando…' : 'Enviarme el código'}</button>
+              <label className="acepta">
+                <input type="checkbox" checked={acepta} onChange={(e) => setAcepta(e.target.checked)} />
+                <span>
+                  Acepto los <a href={`${API_URL}/legal/terminos`} target="_blank" rel="noopener">Términos y condiciones</a> y autorizo el tratamiento
+                  de mis datos según la <a href={`${API_URL}/legal/privacidad`} target="_blank" rel="noopener">Política de privacidad</a>.
+                </span>
+              </label>
+              <button className="btn ancho" disabled={!/^3\d{9}$/.test(limpio) || !acepta || cargando}>{cargando ? 'Enviando…' : 'Enviarme el código'}</button>
             </>
           ) : (
             <>
@@ -67,6 +75,7 @@ export function Entrar({ alEntrar }: { alEntrar: (token: string) => void }) {
           )}
           {error && <Aviso texto={error} />}
         </form>
+        <Pie />
       </div>
     </div>
   );

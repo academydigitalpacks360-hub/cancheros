@@ -102,6 +102,12 @@ export interface Cancha {
   duracion_min: number;
   activa: boolean;
   horarios: Horario[];
+  fotos: { id: string; url: string }[];
+}
+
+export interface ConfigApp {
+  soporte_whatsapp: string | null;
+  soporte_mensaje: string;
 }
 
 export type EstadoFranja = 'libre' | 'relampago' | 'en_pago' | 'ocupada' | 'pasada';

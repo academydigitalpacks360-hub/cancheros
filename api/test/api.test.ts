@@ -488,3 +488,60 @@ describe('Cromo del jugador', () => {
     assert.equal((await app.inject({ method: 'GET', url: `/usuarios/${j.id}/foto` })).statusCode, 404);
   });
 });
+
+describe('Fotos de canchas, términos y soporte', () => {
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(400, 3)]).toString('base64');
+
+  test('el dueño sube hasta 6 fotos, el jugador las ve y otro dueño no puede tocarlas', async () => {
+    const r = await api('POST', `/dueno/canchas/${canchaId}/fotos`, dueno.token, { imagen: jpeg });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.fotos.length, 1);
+    for (let i = 0; i < 5; i++) await api('POST', `/dueno/canchas/${canchaId}/fotos`, dueno.token, { imagen: jpeg });
+    const septima = await api('POST', `/dueno/canchas/${canchaId}/fotos`, dueno.token, { imagen: jpeg });
+    assert.equal(septima.status, 409);
+    assert.equal(septima.body.error, 'muchas_fotos');
+
+    const detalle = await api('GET', `/canchas/${canchaId}`);
+    assert.equal(detalle.body.fotos.length, 6);
+    assert.match(detalle.body.fotos[0], /^\/fotos\/[0-9a-f-]{36}$/);
+    const img = await app.inject({ method: 'GET', url: detalle.body.fotos[0] });
+    assert.equal(img.statusCode, 200);
+    assert.equal(img.headers['content-type'], 'image/jpeg');
+    const busqueda = await api('GET', `/canchas?lat=${BOGOTA.lat}&lng=${BOGOTA.lng}`);
+    assert.equal(busqueda.body.canchas.find((c: { id: string }) => c.id === canchaId).fotos.length, 6);
+
+    const intruso = await nuevoUsuario('Intruso');
+    assert.equal((await api('POST', `/dueno/canchas/${canchaId}/fotos`, intruso.token, { imagen: jpeg })).status, 403);
+    const fotoId = r.body.fotos[0].id;
+    assert.equal((await api('DELETE', `/dueno/fotos/${fotoId}`, intruso.token)).status, 403);
+    assert.equal((await api('POST', `/dueno/canchas/${canchaId}/fotos`, dueno.token, { imagen: Buffer.alloc(300, 1).toString('base64') })).status, 400);
+
+    const borrada = await api('DELETE', `/dueno/fotos/${fotoId}`, dueno.token);
+    assert.equal(borrada.status, 200);
+    assert.equal(borrada.body.fotos.length, 5);
+    assert.equal((await app.inject({ method: 'GET', url: `/fotos/${fotoId}` })).statusCode, 404);
+    const lista = await api('GET', `/dueno/complejos/${complejoId}/canchas`, dueno.token);
+    assert.equal(lista.body.canchas.find((c: { id: string }) => c.id === canchaId).fotos.length, 5);
+  });
+
+  test('términos, privacidad y configuración de soporte', async () => {
+    for (const doc of ['terminos', 'privacidad']) {
+      const p = await app.inject({ method: 'GET', url: `/legal/${doc}` });
+      assert.equal(p.statusCode, 200);
+      assert.match(p.headers['content-type'] as string, /text\/html/);
+      assert.match(p.body, doc === 'terminos' ? /Términos y condiciones/ : /Ley 1581 de 2012/);
+    }
+    assert.equal((await app.inject({ method: 'GET', url: '/legal/otro' })).statusCode, 400);
+    const c = await api('GET', '/config/app');
+    assert.equal(c.body.terminos_url, '/legal/terminos');
+    assert.ok('soporte_whatsapp' in c.body);
+  });
+
+  test('se guarda cuándo aceptó los términos', async () => {
+    const telefono = '+573007776655';
+    const otp = await api('POST', '/auth/otp', undefined, { telefono });
+    await api('POST', '/auth/verificar', undefined, { telefono, codigo: otp.body.codigo_dev, nombre: 'Lu', acepta_terminos: true });
+    const { rows } = await pool.query('select acepto_terminos_en from usuarios where telefono = $1', [telefono]);
+    assert.ok(rows[0].acepto_terminos_en instanceof Date);
+  });
+});

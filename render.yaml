@@ -27,6 +27,17 @@ services:
         value: "1"
       - key: PASARELA
         value: simulado
+      # Soporte y datos legales (se piden al crear; se cambian en Environment sin publicar la app).
+      # WhatsApp con indicativo, solo números: 573001234567
+      - key: SOPORTE_WHATSAPP
+        sync: false
+      - key: CONTACTO_EMAIL
+        sync: false
+      # Razón social o nombre de quien opera Cancheros, y su NIT o cédula (salen en los términos).
+      - key: OPERADOR_NOMBRE
+        sync: false
+      - key: OPERADOR_NIT
+        sync: false
       - key: DATABASE_URL
         fromDatabase:
           name: cancheros-db

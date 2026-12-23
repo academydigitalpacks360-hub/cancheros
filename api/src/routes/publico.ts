@@ -4,7 +4,10 @@ import { pool } from '../db.js';
 import { noEncontrado } from '../errores.js';
 import { solicitarOtp, verificarOtp } from '../services/auth.js';
 import { metodosEnApp, pasarela } from '../services/pasarelas/index.js';
+import { FOTOS_SQL } from '../services/imagenes.js';
 import { numeroCamiseta, posicion } from '../services/perfil.js';
+import { config } from '../config.js';
+import { paginaLegal } from '../services/legal.js';
 
 const telefono = z.string().regex(/^\+[0-9]{8,15}$/, 'Usa el formato internacional, por ejemplo +573001234567');
 const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Usa el formato AAAA-MM-DD');
@@ -22,6 +25,30 @@ export async function rutasPublicas(app: FastifyInstance) {
       .send(rows[0].imagen);
   });
 
+  /** Foto de una cancha. Cada foto nueva tiene su propio id, así que se guarda en caché para siempre. */
+  app.get('/fotos/:id', async (req, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const { rows } = await pool.query(`select tipo, imagen from fotos_cancha where id = $1`, [id]);
+    if (!rows[0]) throw noEncontrado('La foto');
+    return reply
+      .header('content-type', rows[0].tipo)
+      .header('cache-control', 'public, max-age=31536000, immutable')
+      .send(rows[0].imagen);
+  });
+
+  /** Datos que la app y el panel leen al abrir: soporte y documentos legales. Se cambian en el servidor sin publicar la app. */
+  app.get('/config/app', async () => ({
+    soporte_whatsapp: config.soporte.whatsapp || null,
+    soporte_mensaje: 'Hola, necesito ayuda con Cancheros.',
+    terminos_url: '/legal/terminos',
+    privacidad_url: '/legal/privacidad',
+  }));
+
+  app.get('/legal/:doc', async (req, reply) => {
+    const { doc } = z.object({ doc: z.enum(['terminos', 'privacidad']) }).parse(req.params);
+    return reply.header('content-type', 'text/html; charset=utf-8').header('cache-control', 'public, max-age=3600').send(paginaLegal(doc));
+  });
+
   app.get('/pagos/config', async () => ({ pasarela: pasarela().nombre, metodos: metodosEnApp() }));
 
   app.post('/auth/otp', async (req) => {
@@ -37,9 +64,10 @@ export async function rutasPublicas(app: FastifyInstance) {
         nombre: z.string().trim().min(1).max(60).optional(),
         numero_camiseta: numeroCamiseta.optional(),
         posicion: posicion.optional(),
+        acepta_terminos: z.boolean().optional(),
       })
       .parse(req.body);
-    return verificarOtp(b.telefono, b.codigo, b.nombre, { numero: b.numero_camiseta, posicion: b.posicion });
+    return verificarOtp(b.telefono, b.codigo, b.nombre, { numero: b.numero_camiseta, posicion: b.posicion, aceptaTerminos: b.acepta_terminos });
   });
 
   /** Buscar canchas cerca. Con ahora=true, solo las que tienen algo libre en las próximas 3 horas. */
@@ -54,7 +82,7 @@ export async function rutasPublicas(app: FastifyInstance) {
       })
       .parse(req.query);
     const { rows } = await pool.query(
-      `select ca.id, ca.nombre, ca.tipo, ca.techada, ca.precio_hora, ca.fotos,
+      `select ca.id, ca.nombre, ca.tipo, ca.techada, ca.precio_hora, ${FOTOS_SQL} as fotos,
               co.id as complejo_id, co.nombre as complejo, co.direccion,
               round((st_distance(co.ubicacion, p.geo) / 1000)::numeric, 1) as km,
               (select round(avg(estrellas)::numeric, 1) from resenas re where re.complejo_id = co.id) as calificacion,
@@ -79,7 +107,7 @@ export async function rutasPublicas(app: FastifyInstance) {
   app.get('/canchas/:id', async (req) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const { rows } = await pool.query(
-      `select ca.id, ca.nombre, ca.tipo, ca.techada, ca.superficie, ca.precio_hora, ca.duracion_min, ca.fotos,
+      `select ca.id, ca.nombre, ca.tipo, ca.techada, ca.superficie, ca.precio_hora, ca.duracion_min, ${FOTOS_SQL} as fotos,
               co.id as complejo_id, co.nombre as complejo, co.direccion, co.ciudad, co.telefono,
               st_y(co.ubicacion::geometry) as lat, st_x(co.ubicacion::geometry) as lng,
               co.anticipo_pct, co.cancelacion_gratis_horas

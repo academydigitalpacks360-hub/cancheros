@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { API_URL, api, type ConfigApp } from './api';
 
 export function Aviso({ texto, tipo = 'error', accion }: { texto: string; tipo?: 'error' | 'info'; accion?: { titulo: string; fn: () => void } }) {
   return (
@@ -35,5 +36,22 @@ export function Dialogo({ titulo, subtitulo, cerrar, children }: { titulo: strin
         <button className="btn sec ancho" style={{ marginTop: 12 }} onClick={cerrar}>Cerrar</button>
       </div>
     </div>
+  );
+}
+
+/** Pie con los documentos legales y el WhatsApp de soporte. */
+export function Pie() {
+  const [c, setC] = useState<ConfigApp | null>(null);
+  useEffect(() => { api<ConfigApp>('/config/app').then(setC, () => {}); }, []);
+  return (
+    <footer className="pie">
+      {c?.soporte_whatsapp && (
+        <a className="soporte" href={`https://wa.me/${c.soporte_whatsapp}?text=${encodeURIComponent(c.soporte_mensaje + ' (Panel de complejos)')}`} target="_blank" rel="noopener">
+          💬 Soporte por WhatsApp
+        </a>
+      )}
+      <a href={`${API_URL}/legal/terminos`} target="_blank" rel="noopener">Términos y condiciones</a>
+      <a href={`${API_URL}/legal/privacidad`} target="_blank" rel="noopener">Política de privacidad</a>
+    </footer>
   );
 }

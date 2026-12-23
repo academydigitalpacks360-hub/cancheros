@@ -6,7 +6,7 @@ import { Ajustes } from './Ajustes';
 import { Canchas } from './Canchas';
 import { CrearComplejo } from './CrearComplejo';
 import { Entrar } from './Entrar';
-import { Aviso, Toast } from './ui';
+import { Aviso, Toast, Pie } from './ui';
 
 type Vista = 'agenda' | 'canchas' | 'ajustes' | 'admin';
 const VISTAS: { id: Vista; nombre: string }[] = [
@@ -117,6 +117,7 @@ function Panel({ salir }: { salir: () => void }) {
           </>
         )}
       </main>
+      <Pie />
       {toast && <Toast texto={toast} cerrar={() => setToast(null)} />}
     </>
   );

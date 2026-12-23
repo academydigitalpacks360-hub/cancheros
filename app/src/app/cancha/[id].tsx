@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DibujoCancha } from '@/components/Cancha';
+import { Galeria } from '@/components/Galeria';
 import { Aviso, Boton, Cargando, Chip, Pantalla, T } from '@/components/ui';
 import { api, ApiError, mensajeDe, type CanchaDetalle, type Franja, type Reserva } from '@/lib/api';
 import { fechaLocal, hora, nombreDia, pesos, rango, tipoLargo } from '@/lib/formato';
@@ -74,7 +75,13 @@ export default function DetalleCancha() {
           <ScrollView contentContainerStyle={e.contenido}>
             {cancha && (
               <>
-                <View style={e.portada}><DibujoCancha tipo={cancha.tipo} ancho={anchoPortada} alto={anchoPortada * 0.55} balon /></View>
+                <View style={e.portada}>
+                  {cancha.fotos.length ? (
+                    <Galeria fotos={cancha.fotos} ancho={anchoPortada} alto={anchoPortada * 0.62} />
+                  ) : (
+                    <DibujoCancha tipo={cancha.tipo} ancho={anchoPortada} alto={anchoPortada * 0.55} balon />
+                  )}
+                </View>
                 <T v="titulo">{cancha.complejo} · {cancha.nombre}</T>
                 <T apagado v="pequeno">{cancha.direccion}, {cancha.ciudad}</T>
                 <View style={e.etiquetas}>

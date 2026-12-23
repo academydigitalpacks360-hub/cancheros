@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, mensajeDe, TIPOS, type Cancha, type Complejo, type Horario, type TipoCancha } from './api';
+import { API_URL, api, mensajeDe, TIPOS, type Cancha, type Complejo, type Horario, type TipoCancha } from './api';
 import { DIAS, pesos, tipoLargo } from './formato';
 import { Aviso } from './ui';
 
@@ -108,6 +108,7 @@ function TarjetaCancha({ c, avisar, recargar }: { c: Cancha; avisar: (t: string)
       <p className="apagado peq" style={{ margin: '2px 0 12px' }}>
         {tipoLargo(c.tipo)} · {c.techada ? 'Techada' : 'Al aire libre'} · turnos de {c.duracion_min} min
       </p>
+      <FotosCancha c={c} recargar={recargar} />
       <label htmlFor={`p-${c.id}`}>Precio por hora</label>
       <input id={`p-${c.id}`} inputMode="numeric" value={precio} onChange={(e) => setPrecio(e.target.value.replace(/\D/g, ''))} />
       <EditorHorario semana={semana} cambiar={setSemana} />
@@ -209,6 +210,81 @@ function EditorHorario({ semana, cambiar }: { semana: Semana; cambiar: (s: Seman
           ))}
         </tbody>
       </table>
+    </>
+  );
+}
+
+/** Reduce la imagen a 1200 px de ancho en JPEG antes de subirla. */
+function reducir(archivo: File): Promise<string> {
+  return new Promise((resolver, fallar) => {
+    const img = new Image();
+    img.onload = () => {
+      const escala = Math.min(1, 1200 / img.width);
+      const lienzo = document.createElement('canvas');
+      lienzo.width = Math.round(img.width * escala);
+      lienzo.height = Math.round(img.height * escala);
+      lienzo.getContext('2d')!.drawImage(img, 0, 0, lienzo.width, lienzo.height);
+      URL.revokeObjectURL(img.src);
+      resolver(lienzo.toDataURL('image/jpeg', 0.8));
+    };
+    img.onerror = () => fallar(new Error('Ese archivo no es una foto.'));
+    img.src = URL.createObjectURL(archivo);
+  });
+}
+
+const MAX_FOTOS = 6;
+
+function FotosCancha({ c, recargar }: { c: Cancha; recargar: () => void }) {
+  const [subiendo, setSubiendo] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const faltan = 3 - c.fotos.length;
+
+  async function subir(archivos: FileList | null) {
+    if (!archivos?.length) return;
+    setSubiendo(true);
+    setError(null);
+    try {
+      for (const a of [...archivos].slice(0, MAX_FOTOS - c.fotos.length)) {
+        await api(`/dueno/canchas/${c.id}/fotos`, { method: 'POST', body: { imagen: await reducir(a) } });
+      }
+    } catch (e) {
+      setError(mensajeDe(e));
+    } finally {
+      setSubiendo(false);
+      recargar();
+    }
+  }
+
+  async function quitar(id: string) {
+    if (!confirm('¿Borrar esta foto?')) return;
+    try {
+      await api(`/dueno/fotos/${id}`, { method: 'DELETE' });
+      recargar();
+    } catch (e) {
+      setError(mensajeDe(e));
+    }
+  }
+
+  return (
+    <>
+      <label>Fotos ({c.fotos.length} de {MAX_FOTOS})</label>
+      {faltan > 0 && <p className="falta">Sube al menos 3 fotos: las canchas con fotos reciben más reservas.</p>}
+      <div className="fotos">
+        {c.fotos.map((f, i) => (
+          <div className="foto" key={f.id}>
+            <img src={API_URL + f.url} alt={`Foto ${i + 1} de ${c.nombre}`} loading="lazy" />
+            {i === 0 && <span className="portada">PORTADA</span>}
+            <button className="quitar" aria-label={`Borrar foto ${i + 1}`} onClick={() => quitar(f.id)}>×</button>
+          </div>
+        ))}
+        {c.fotos.length < MAX_FOTOS && (
+          <label className="foto agregar">
+            <input type="file" accept="image/jpeg,image/png" multiple disabled={subiendo} onChange={(e) => { void subir(e.target.files); e.target.value = ''; }} />
+            {subiendo ? 'Subiendo…' : <><span style={{ fontSize: 24 }}>＋</span>Agregar fotos</>}
+          </label>
+        )}
+      </div>
+      {error && <Aviso texto={error} />}
     </>
   );
 }

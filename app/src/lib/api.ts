@@ -56,6 +56,8 @@ export interface FranjaLibre {
 
 export interface CanchaResumen {
   id: string;
+  /** URLs relativas a la API (usa urlApi). */
+  fotos: string[];
   nombre: string;
   tipo: TipoCancha;
   techada: boolean;
@@ -70,6 +72,7 @@ export interface CanchaResumen {
 
 export interface CanchaDetalle {
   id: string;
+  fotos: string[];
   nombre: string;
   tipo: TipoCancha;
   techada: boolean;
@@ -171,4 +174,22 @@ export interface ResumenDia {
   comision: number;
   neto: number;
   ocupacion_pct: number;
+}
+
+export interface FotoCancha {
+  id: string;
+  url: string;
+}
+
+export interface CanchaDueno {
+  id: string;
+  nombre: string;
+  fotos: FotoCancha[];
+}
+
+export interface ConfigApp {
+  soporte_whatsapp: string | null;
+  soporte_mensaje: string;
+  terminos_url: string;
+  privacidad_url: string;
 }

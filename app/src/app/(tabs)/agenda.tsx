@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { AccionesFranja } from '@/components/dueno/AccionesFranja';
 import { NuevaCancha, NuevoComplejo } from '@/components/dueno/Alta';
+import { FotosCancha } from '@/components/dueno/FotosCancha';
 import { Aviso, Cargando, Chip, Pantalla, T } from '@/components/ui';
 import { api, mensajeDe, type CanchaAgenda, type ComplejoDueno, type FranjaAgenda, type ResumenDia } from '@/lib/api';
 import { fechaLocal, hora, nombreDia, pesos, tipoLargo } from '@/lib/formato';
@@ -185,6 +186,8 @@ function AgendaComplejo({ complejo, otros, elegir, recargarComplejos }: {
                 {canchas.map((c) => <Chip key={c.id} texto={`${c.nombre} · ${c.tipo}`} activo={c.id === canchaId} onPress={() => setCanchaId(c.id)} />)}
                 <Chip texto="+ Cancha" onPress={() => setAgregando(true)} />
               </ScrollView>
+
+              {cancha && <FotosCancha complejoId={complejo.id} canchaId={cancha.id} nombre={cancha.nombre} />}
 
               {cancha && (cancha.franjas.length === 0 ? (
                 <Aviso tipo="info" texto={`${cancha.nombre} no abre este día.`} />

@@ -1,9 +1,11 @@
-import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { DibujoCancha } from '@/components/Cancha';
 import { CampoNumero, numeroDe, SelectorPosicion } from '@/components/PerfilJugador';
 import { Aviso, Boton, Pantalla, T } from '@/components/ui';
 import { api, mensajeDe, type Posicion, type Usuario } from '@/lib/api';
+import { abrirLegal } from '@/lib/ayuda';
+import { preferencia } from '@/lib/preferencias';
 import { useSesion } from '@/lib/sesion';
 import { APP_NOMBRE, fuentes, useTema } from '@/lib/tema';
 
@@ -20,6 +22,13 @@ export default function Entrar() {
   const [codigoDev, setCodigoDev] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
+  // Autorización expresa (Ley 1581): se pide una vez y se recuerda en el celular.
+  const [acepta, setAcepta] = useState(false);
+  const [yaAcepto, setYaAcepto] = useState(false);
+
+  useEffect(() => {
+    preferencia.leer(CLAVE_TERMINOS).then((v) => v === '1' && setYaAcepto(true));
+  }, []);
 
   const telefono = '+57' + numero.replace(/\D/g, '');
   const numeroValido = /^3\d{9}$/.test(numero.replace(/\D/g, ''));
@@ -50,8 +59,10 @@ export default function Entrar() {
           ...(nombre.trim() ? { nombre: nombre.trim() } : {}),
           ...(camiseta ? { numero_camiseta: numeroDe(camiseta) } : {}),
           ...(posicion ? { posicion } : {}),
+          ...(acepta || yaAcepto ? { acepta_terminos: true } : {}),
         },
       });
+      if (acepta) await preferencia.guardar(CLAVE_TERMINOS, '1');
       await entrar(r.token);
     } catch (e) {
       setError(mensajeDe(e));
@@ -96,7 +107,26 @@ export default function Entrar() {
               <SelectorPosicion valor={posicion} alCambiar={setPosicion} />
               <T v="pequeno" apagado style={{ marginTop: -8, marginBottom: 12 }}>Salen en tu cromo de jugador. Puedes cambiarlos después en Cuenta.</T>
               {error && <Aviso texto={error} />}
-              <Boton titulo="Enviarme el código" onPress={pedirCodigo} deshabilitado={!numeroValido} cargando={cargando} style={{ marginTop: 8 }} />
+              {!yaAcepto && (
+                <View style={e.acepta}>
+                  <Pressable
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: acepta }}
+                    accessibilityLabel="Acepto los términos y condiciones y la política de privacidad"
+                    onPress={() => setAcepta(!acepta)}
+                    hitSlop={8}
+                    style={[e.casilla, { borderColor: acepta ? t.verde : t.linea, backgroundColor: acepta ? t.verde : t.tarjeta }]}>
+                    {acepta && <T v="fuerte" color={t.blanco} style={{ fontSize: 15, lineHeight: 18 }}>✓</T>}
+                  </Pressable>
+                  <T v="pequeno" style={{ flex: 1 }}>
+                    Acepto los{' '}
+                    <T v="pequeno" color={t.verde} style={e.enlace} onPress={() => abrirLegal('terminos')}>Términos y condiciones</T>
+                    {' '}y autorizo el tratamiento de mis datos según la{' '}
+                    <T v="pequeno" color={t.verde} style={e.enlace} onPress={() => abrirLegal('privacidad')}>Política de privacidad</T>.
+                  </T>
+                </View>
+              )}
+              <Boton titulo="Enviarme el código" onPress={pedirCodigo} deshabilitado={!numeroValido || !(acepta || yaAcepto)} cargando={cargando} style={{ marginTop: 8 }} />
             </>
           ) : (
             <>
@@ -125,7 +155,12 @@ export default function Entrar() {
   );
 }
 
+const CLAVE_TERMINOS = 'cancheros.terminos';
+
 const e = StyleSheet.create({
+  acepta: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', marginTop: 4, marginBottom: 8 },
+  casilla: { width: 26, height: 26, borderRadius: 7, borderWidth: 2, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
+  enlace: { textDecorationLine: 'underline', fontFamily: fuentes.semi },
   contenido: { padding: 20, paddingTop: 12, maxWidth: 480, width: '100%', alignSelf: 'center' },
   portada: { borderRadius: 22, overflow: 'hidden', marginBottom: 22, alignItems: 'center', backgroundColor: '#15803d' },
   filaTel: { flexDirection: 'row', gap: 8 },

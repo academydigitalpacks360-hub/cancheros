@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Cromo } from '@/components/Cromo';
 import { Boton, Fila, Pantalla, T } from '@/components/ui';
 import { api, urlApi, type Usuario } from '@/lib/api';
+import { abrirLegal, abrirSoporte, useConfigApp } from '@/lib/ayuda';
 import { useModo, type Modo } from '@/lib/modo';
 import { useSesion } from '@/lib/sesion';
 import { fuentes, useTema } from '@/lib/tema';
@@ -13,6 +14,7 @@ export default function Cuenta() {
   const { salir } = useSesion();
   const [u, setU] = useState<Usuario | null>(null);
   const { modo, cambiar } = useModo();
+  const config = useConfigApp();
 
   const elegirModo = (m: Modo) => {
     if (m === modo) return;
@@ -57,6 +59,27 @@ export default function Cuenta() {
           <Fila izq="Nombre" der={u?.nombre || '—'} />
           <Fila izq="Celular" der={u?.telefono ?? '—'} />
         </View>
+        <T v="subtitulo" style={{ marginTop: 26, marginBottom: 10 }}>Ayuda</T>
+        {config?.soporte_whatsapp && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => abrirSoporte(config, u?.telefono ? `(Mi celular: ${u.telefono})` : undefined)}
+            style={({ pressed }) => [e.whatsapp, { opacity: pressed ? 0.85 : 1 }]}>
+            <T v="subtitulo" color="#fff">💬</T>
+            <View style={{ flex: 1 }}>
+              <T v="fuerte" color="#fff">Soporte por WhatsApp</T>
+              <T v="pequeno" color="#e7fff0">Escríbenos si tienes un problema con una reserva o un pago.</T>
+            </View>
+          </Pressable>
+        )}
+        <View style={[e.caja, { backgroundColor: t.suave, marginTop: 10 }]}>
+          <Pressable accessibilityRole="link" onPress={() => abrirLegal('terminos')} style={[e.enlace, { borderBottomColor: t.linea }]}>
+            <T>Términos y condiciones</T><T apagado>›</T>
+          </Pressable>
+          <Pressable accessibilityRole="link" onPress={() => abrirLegal('privacidad')} style={[e.enlace, { borderBottomWidth: 0 }]}>
+            <T>Política de privacidad</T><T apagado>›</T>
+          </Pressable>
+        </View>
         <Boton titulo="Cerrar sesión" variante="secundario" onPress={salir} style={{ marginTop: 20 }} />
       </ScrollView>
     </Pantalla>
@@ -68,5 +91,7 @@ const e = StyleSheet.create({
   cromo: { alignItems: 'center', marginBottom: 20 },
   selector: { flexDirection: 'row', borderRadius: 14, padding: 4, gap: 4, marginBottom: 8 },
   opcion: { flex: 1, minHeight: 48, borderRadius: 11, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  whatsapp: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#1f9e4f', borderRadius: 14, padding: 14 },
+  enlace: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth },
   caja: { borderRadius: 14, paddingHorizontal: 14, paddingVertical: 4 },
 });

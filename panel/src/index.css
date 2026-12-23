@@ -123,3 +123,20 @@ input[type='checkbox'] { width: 20px; min-height: 20px; margin: 0; accent-color:
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .horarios td:first-child { white-space: nowrap; width: 1%; padding-right: 12px; }
 .horarios label.fila { flex-wrap: nowrap; }
+
+/* Pie con soporte y documentos legales */
+.pie { display: flex; flex-wrap: wrap; gap: 10px 20px; justify-content: center; align-items: center; padding: 24px 16px 32px; font-size: 14px; }
+.pie a { color: var(--apagado, #56675b); }
+.pie .soporte { background: #1f9e4f; color: #fff; padding: 10px 16px; border-radius: 999px; font-weight: 700; text-decoration: none; }
+.acepta { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; font-size: 14px; line-height: 1.45; margin: 12px 0; cursor: pointer; }
+.acepta input { width: 20px; height: 20px; min-height: 0; margin: 1px 0 0; flex: none; accent-color: var(--verde); }
+
+/* Fotos de la cancha */
+.fotos { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 4px; }
+.foto { position: relative; width: 128px; height: 80px; border-radius: 10px; overflow: hidden; background: var(--suave); }
+.foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.foto .quitar { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%; border: 0; background: rgba(0,0,0,.6); color: #fff; font-size: 16px; line-height: 1; cursor: pointer; }
+.foto .portada { position: absolute; left: 5px; bottom: 5px; background: rgba(0,0,0,.6); color: #fff; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; }
+.foto.agregar { display: flex; align-items: center; justify-content: center; flex-direction: column; border: 2px dashed var(--verde); color: var(--verde); font-weight: 700; cursor: pointer; background: transparent; }
+.foto.agregar input { display: none; }
+.falta { color: var(--naranjaTexto, #c24600); font-size: 14px; margin: 2px 0 6px; }

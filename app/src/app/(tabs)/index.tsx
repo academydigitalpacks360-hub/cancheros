@@ -1,9 +1,10 @@
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { Image } from 'expo-image';
 import { DibujoCancha } from '@/components/Cancha';
 import { Aviso, Cargando, Chip, Pantalla, T } from '@/components/ui';
-import { api, mensajeDe, type CanchaResumen, type TipoCancha } from '@/lib/api';
+import { api, mensajeDe, urlApi, type CanchaResumen, type TipoCancha } from '@/lib/api';
 import { hora, pesos } from '@/lib/formato';
 import { useModo } from '@/lib/modo';
 import { preferencia } from '@/lib/preferencias';
@@ -141,7 +142,13 @@ function TarjetaCancha({ c }: { c: CanchaResumen }) {
       accessibilityLabel={`${c.complejo}, ${c.nombre}`}
       onPress={() => router.push({ pathname: '/cancha/[id]', params: { id: c.id } })}
       style={({ pressed }) => [e.tarjeta, { backgroundColor: t.tarjeta, borderColor: t.linea, opacity: pressed ? 0.85 : 1 }]}>
-      <View style={e.mini}><DibujoCancha tipo={c.tipo} ancho={104} alto={72} /></View>
+      <View style={e.mini}>
+        {c.fotos?.length ? (
+          <Image source={{ uri: urlApi(c.fotos[0]) }} style={{ width: 104, height: 72 }} contentFit="cover" transition={150} />
+        ) : (
+          <DibujoCancha tipo={c.tipo} ancho={104} alto={72} />
+        )}
+      </View>
       <View style={{ flex: 1 }}>
         <T v="fuerte" numberOfLines={1}>{c.complejo} · {c.nombre}</T>
         <T v="pequeno" apagado>

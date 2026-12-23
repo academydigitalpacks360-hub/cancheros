@@ -38,7 +38,7 @@ export async function verificarOtp(
   telefono: string,
   codigo: string,
   nombre?: string,
-  perfil: { numero?: number; posicion?: string } = {},
+  perfil: { numero?: number; posicion?: string; aceptaTerminos?: boolean } = {},
 ) {
   const { rows } = await pool.query(
     `select * from otp_codigos where telefono = $1 and not usado and expira_en > now()
@@ -61,9 +61,12 @@ export async function verificarOtp(
     [telefono, nombre ?? null],
   );
   // Número y posición del registro: solo se fijan si el jugador aún no los tenía.
+  // La aceptación de términos guarda la primera fecha en que se aceptaron.
   await pool.query(
-    `update usuarios set numero_camiseta = coalesce(numero_camiseta, $2), posicion = coalesce(posicion, $3) where id = $1`,
-    [u.rows[0].id, perfil.numero ?? null, perfil.posicion ?? null],
+    `update usuarios set numero_camiseta = coalesce(numero_camiseta, $2), posicion = coalesce(posicion, $3),
+            acepto_terminos_en = case when $4 then coalesce(acepto_terminos_en, now()) else acepto_terminos_en end
+      where id = $1`,
+    [u.rows[0].id, perfil.numero ?? null, perfil.posicion ?? null, perfil.aceptaTerminos === true],
   );
   const usuario = u.rows[0];
   return { token: firmarToken(usuario.id), usuario };

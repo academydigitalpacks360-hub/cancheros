@@ -43,6 +43,18 @@ export const config = {
     integritySecret: e('WOMPI_INTEGRITY_SECRET'),
     eventsSecret: e('WOMPI_EVENTS_SECRET'),
   },
+  /** Soporte y datos legales. Se cambian en Render sin volver a publicar la app. */
+  soporte: {
+    /** WhatsApp de soporte con indicativo, solo números: 573001234567. */
+    whatsapp: e('SOPORTE_WHATSAPP').replace(/\D/g, ''),
+    email: e('CONTACTO_EMAIL'),
+  },
+  operador: {
+    /** Razón social o nombre de quien opera Cancheros, y su NIT o cédula. */
+    nombre: e('OPERADOR_NOMBRE') || 'Cancheros',
+    nit: e('OPERADOR_NIT'),
+    ciudad: e('OPERADOR_CIUDAD') || 'Bogotá, Colombia',
+  },
   /** Minutos que se guarda una franja mientras el jugador paga. */
   apartadoMin: 10,
   /** Apartados sin pagar que puede tener un jugador a la vez (evita acaparar canchas). */

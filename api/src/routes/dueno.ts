@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { pool, tx } from '../db.js';
 import { noEncontrado, prohibido } from '../errores.js';
 import { autenticar } from '../services/auth.js';
+import { agregarFotoCancha, quitarFotoCancha } from '../services/imagenes.js';
 import { cancelarPorDueno, duenoDeCancha, lanzarRelampago, reservaManual } from '../services/reservas.js';
 
 const uuid = z.object({ id: z.string().uuid() });
@@ -112,6 +113,8 @@ export async function rutasDueno(app: FastifyInstance) {
     await duenoDeComplejo(req.usuarioId, id);
     const { rows } = await pool.query(
       `select ca.id, ca.nombre, ca.tipo, ca.techada, ca.precio_hora, ca.duracion_min, ca.activa,
+              coalesce((select jsonb_agg(jsonb_build_object('id', f.id, 'url', '/fotos/' || f.id) order by f.orden, f.creado_en)
+                          from fotos_cancha f where f.cancha_id = ca.id), '[]') as fotos,
               coalesce((select jsonb_agg(jsonb_build_object('dia_semana', h.dia_semana, 'abre', to_char(h.abre, 'HH24:MI'),
                                                             'cierra', to_char(h.cierra, 'HH24:MI')) order by h.dia_semana)
                           from horarios_apertura h where h.cancha_id = ca.id), '[]') as horarios
@@ -119,6 +122,19 @@ export async function rutasDueno(app: FastifyInstance) {
       [id],
     );
     return { canchas: rows };
+  });
+
+  /** Fotos de la cancha: el dueño sube hasta 6. La app y el panel las mandan reducidas, en base64. */
+  app.post('/dueno/canchas/:id/fotos', { bodyLimit: 3_000_000 }, async (req, reply) => {
+    const { id } = uuid.parse(req.params);
+    const b = z.object({ imagen: z.string().min(100) }).parse(req.body);
+    reply.code(201);
+    return { fotos: await agregarFotoCancha(req.usuarioId, id, b.imagen) };
+  });
+
+  app.delete('/dueno/fotos/:id', async (req) => {
+    const { id } = uuid.parse(req.params);
+    return { fotos: await quitarFotoCancha(req.usuarioId, id) };
   });
 
   app.patch('/dueno/canchas/:id', async (req) => {

@@ -1,4 +1,3 @@
-import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -8,15 +7,9 @@ import { Cromo } from '@/components/Cromo';
 import { CampoNumero, numeroDe, SelectorPosicion } from '@/components/PerfilJugador';
 import { Aviso, Boton, Cargando, Pantalla, T } from '@/components/ui';
 import { api, mensajeDe, urlApi, type Posicion, type Usuario } from '@/lib/api';
+import { prepararFoto } from '@/lib/fotos';
 import { fuentes, useTema } from '@/lib/tema';
 
-/** Recorta y reduce la foto a ~600 px de ancho en JPEG, para que suba rápido y pese poco. */
-async function prepararFoto(uri: string) {
-  const ctx = ImageManipulator.manipulate(uri).resize({ width: 600 });
-  const img = await ctx.renderAsync();
-  const r = await img.saveAsync({ format: SaveFormat.JPEG, compress: 0.75, base64: true });
-  return { uri: r.uri, base64: r.base64 ?? '' };
-}
 
 /** Editar el cromo: foto, nombre, número de camiseta y posición, con vista previa en vivo. */
 export default function EditarCromo() {

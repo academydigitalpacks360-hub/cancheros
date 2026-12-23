@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { pool, tx } from '../db.js';
-import { noEncontrado, prohibido } from '../errores.js';
+import { AppError, noEncontrado, prohibido } from '../errores.js';
 import { autenticar } from '../services/auth.js';
 import { agregarFotoCancha, quitarFotoCancha } from '../services/imagenes.js';
+import { cerrarPorReserva, convocarComplejo } from '../services/convocatorias.js';
 import { cancelarPorDueno, duenoDeCancha, lanzarRelampago, reservaManual } from '../services/reservas.js';
 
 const uuid = z.object({ id: z.string().uuid() });
@@ -36,7 +37,10 @@ async function actualizar(tabla: 'complejos' | 'canchas', id: string, campos: Re
 /** Franjas del día con quién reservó cada una. */
 const AGENDA_SQL = `
   select ca.id as cancha_id, ca.nombre as cancha, ca.tipo, d.inicio, d.fin, d.estado, d.precio_lista,
-         d.descuento_pct, d.precio, d.oferta_id, r.id as reserva_id, r.codigo, r.origen, r.pagado, r.precio_total,
+         d.descuento_pct, d.precio, d.oferta_id, r.id as reserva_id, r.codigo, r.origen, r.pagado, r.precio_total, r.estado as reserva_estado,
+         (select jsonb_build_object('id', cv.id, 'cupos', cv.cupos, 'estado', cv.estado, 'aporte', cv.aporte,
+                   'aceptados', (select count(*) from convocatoria_jugadores j where j.convocatoria_id = cv.id and j.estado = 'aceptado'))
+            from convocatorias cv where cv.reserva_id = r.id and cv.estado <> 'cerrada') as convocatoria,
          coalesce(nullif(u.nombre, ''), r.nombre_contacto) as cliente, co.comision_pct
     from canchas ca join complejos co on co.id = ca.complejo_id
     cross join lateral disponibilidad(ca.id, coalesce($2::date, (now() at time zone co.zona_horaria)::date)) d
@@ -211,7 +215,7 @@ export async function rutasDueno(app: FastifyInstance) {
       if (!canchas.has(f.cancha_id)) canchas.set(f.cancha_id, { id: f.cancha_id, nombre: f.cancha, tipo: f.tipo, franjas: [] });
       canchas.get(f.cancha_id)!.franjas.push({
         inicio: f.inicio, fin: f.fin, estado: f.estado, precio: f.precio, descuento_pct: f.descuento_pct, oferta_id: f.oferta_id,
-        reserva: f.reserva_id ? { id: f.reserva_id, codigo: f.codigo, origen: f.origen, cliente: f.cliente, pagado: f.pagado } : null,
+        reserva: f.reserva_id ? { id: f.reserva_id, codigo: f.codigo, origen: f.origen, estado: f.reserva_estado, cliente: f.cliente, pagado: f.pagado, convocatoria: f.convocatoria } : null,
       });
     }
     return { canchas: [...canchas.values()] };
@@ -253,7 +257,38 @@ export async function rutasDueno(app: FastifyInstance) {
   app.post('/dueno/reservas/:id/cancelar', async (req) => {
     const { id } = uuid.parse(req.params);
     const b = z.object({ relampago_pct: z.number().int().min(5).max(90).optional() }).parse(req.body ?? {});
-    return cancelarPorDueno(req.usuarioId, id, b.relampago_pct);
+    const r = await cancelarPorDueno(req.usuarioId, id, b.relampago_pct);
+    await cerrarPorReserva(id);
+    return r;
+  });
+
+  /** El jugador no llegó: cuenta en sus estadísticas de asistencia. Solo para reservas de la app que ya empezaron. */
+  app.post('/dueno/reservas/:id/no-llego', async (req) => {
+    const { id } = uuid.parse(req.params);
+    const { rows } = await pool.query(`select cancha_id, origen, estado, lower(horario) as inicio from reservas where id = $1`, [id]);
+    const r = rows[0];
+    if (!r) throw noEncontrado('La reserva');
+    await duenoDeCancha(pool, req.usuarioId, r.cancha_id);
+    if (r.origen !== 'app' || !['confirmada', 'completada', 'no_show'].includes(r.estado)) throw new AppError(409, 'estado_invalido', 'Solo se marca en reservas de la app.');
+    if (new Date(r.inicio) > new Date()) throw new AppError(409, 'aun_no', 'Puedes marcarlo cuando empiece el partido.');
+    const b = z.object({ no_llego: z.boolean().default(true) }).parse(req.body ?? {});
+    await pool.query(`update reservas set estado = $2 where id = $1`, [id, b.no_llego ? 'no_show' : 'completada']);
+    return { ok: true };
+  });
+
+  /** Partido abierto: el dueño convoca jugadores para llenar una hora libre. Cada uno paga su aporte en la cancha. */
+  app.post('/dueno/canchas/:id/convocatoria', async (req, reply) => {
+    const { id } = uuid.parse(req.params);
+    const b = z
+      .object({
+        inicio,
+        cupos: z.number().int().min(2).max(30),
+        aporte: z.number().int().min(0).max(1_000_000),
+        mensaje: z.string().max(200).optional(),
+      })
+      .parse(req.body);
+    reply.code(201);
+    return convocarComplejo(req.usuarioId, id, b);
   });
 
   app.post('/dueno/canchas/:id/relampago', async (req, reply) => {

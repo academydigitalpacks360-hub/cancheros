@@ -139,8 +139,10 @@ function Celda({ f, onClick }: { f: FranjaAgenda; onClick: () => void }) {
   let clase: string = f.estado;
   let texto = 'Libre';
   if (r && f.estado === 'ocupada') {
-    clase = r.origen;
-    texto = `${r.origen === 'app' ? 'App' : r.origen === 'manual' ? 'Manual' : 'Bloqueada'}\n${r.cliente ?? ''}`;
+    clase = r.convocatoria ? 'relampago' : r.origen;
+    texto = r.convocatoria
+      ? `Partido abierto\n${r.convocatoria.aceptados}/${r.convocatoria.cupos}`
+      : `${r.origen === 'app' ? 'App' : r.origen === 'manual' ? 'Manual' : 'Bloqueada'}\n${r.cliente ?? ''}`;
   } else if (f.estado === 'en_pago') texto = 'Pagando…';
   else if (f.estado === 'relampago') texto = `Relámpago\n−${f.descuento_pct} %`;
   else if (f.estado === 'pasada') { clase = 'libre c-pasada'; texto = '—'; }
@@ -152,6 +154,7 @@ function Celda({ f, onClick }: { f: FranjaAgenda; onClick: () => void }) {
 }
 
 const PCTS = [10, 20, 30, 40, 50];
+const POR_TIPO: Record<string, number> = { F5: 10, F6: 12, F7: 14, F8: 16, F9: 18, F11: 22 };
 
 function AccionesFranja({ cancha, franja: f, cerrar, listo }: { cancha: CanchaAgenda; franja: FranjaAgenda; cerrar: () => void; listo: (m: string) => void }) {
   const [nombre, setNombre] = useState('');
@@ -160,6 +163,9 @@ function AccionesFranja({ cancha, franja: f, cerrar, listo }: { cancha: CanchaAg
   const [error, setError] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [confirmar, setConfirmar] = useState<null | 'cancelar' | 'relampago'>(null);
+  const total = POR_TIPO[cancha.tipo] ?? 10;
+  const [cupos, setCupos] = useState(total);
+  const [aporte, setAporte] = useState(() => String(Math.ceil(f.precio / total / 1000) * 1000));
   const futura = new Date(f.inicio).getTime() > Date.now();
   const r = f.reserva;
 
@@ -187,6 +193,12 @@ function AccionesFranja({ cancha, franja: f, cerrar, listo }: { cancha: CanchaAg
     hacer(async () => {
       const x = await api<{ notificados: number; precio: number }>(`/dueno/canchas/${cancha.id}/relampago`, { method: 'POST', body: { inicio: f.inicio, descuento_pct: pct } });
       return `Relámpago publicado a ${pesos(x.precio)}. Avisamos a ${x.notificados} jugadores cercanos.`;
+    });
+
+  const partidoAbierto = () =>
+    hacer(async () => {
+      const x = await api<{ notificados: number }>(`/dueno/canchas/${cancha.id}/convocatoria`, { method: 'POST', body: { inicio: f.inicio, cupos, aporte: Number(aporte || 0) } });
+      return `Partido abierto publicado. Avisamos a ${x.notificados} jugadores cercanos.`;
     });
 
   const cancelar = (conRelampago: boolean) =>
@@ -219,6 +231,7 @@ function AccionesFranja({ cancha, franja: f, cerrar, listo }: { cancha: CanchaAg
             <div><span>Cómo reservó</span><b>{r.origen === 'app' ? 'Por la app' : r.origen === 'manual' ? 'Registro manual' : 'Bloqueo'}</b></div>
             {r.origen !== 'bloqueo' && <div><span>Código</span><b>{r.codigo}</b></div>}
             {r.origen === 'app' && <div><span>Pagado por la app</span><b>{pesos(r.pagado)}</b></div>}
+            {r.convocatoria && <div><span>Partido abierto</span><b>{r.convocatoria.aceptados} de {r.convocatoria.cupos} apuntados · {pesos(r.convocatoria.aporte)} c/u</b></div>}
           </div>
           {f.estado === 'en_pago' && <Aviso tipo="info" texto="Un jugador está pagando esta franja. Si no paga en 10 minutos, se libera sola." />}
           {futura && f.estado === 'ocupada' && (
@@ -254,6 +267,18 @@ function AccionesFranja({ cancha, franja: f, cerrar, listo }: { cancha: CanchaAg
             <button className="btn verde" disabled={ocupado} onClick={() => reservar('manual')}>Registrar reserva</button>
             <button className="btn sec" disabled={ocupado} onClick={() => reservar('bloqueo')}>Bloquear (mantenimiento, torneo…)</button>
           </div>
+          <hr className="separador" />
+          <label>Abrir partido abierto (para llenar la cancha)</label>
+          <p className="apagado peq" style={{ margin: '2px 0 0' }}>Avisamos a los jugadores cercanos; se apuntan sueltos desde la app y cada uno paga su parte al llegar.</p>
+          <div className="pcts" role="group" aria-label="Cupos">
+            {[...new Set([total - 4, total - 2, total])].filter((n) => n >= 2).map((n) => (
+              <button key={n} type="button" aria-pressed={cupos === n} onClick={() => { setCupos(n); setAporte(String(Math.ceil(f.precio / n / 1000) * 1000)); }}>{n} jugadores</button>
+            ))}
+          </div>
+          <label htmlFor="aporte">Cada jugador paga</label>
+          <input id="aporte" inputMode="numeric" value={aporte} onChange={(e) => setAporte(e.target.value.replace(/\D/g, ''))} />
+          <p className="apagado peq">Con {cupos} jugadores recibes {pesos(cupos * Number(aporte || 0))} (la hora vale {pesos(f.precio)}).</p>
+          <button className="btn ancho" disabled={ocupado} onClick={partidoAbierto}>Publicar partido abierto</button>
           <hr className="separador" />
           {f.estado === 'relampago' && f.oferta_id ? (
             <button className="btn sec ancho" disabled={ocupado} onClick={() => hacer(async () => { await api(`/dueno/ofertas/${f.oferta_id}`, { method: 'DELETE' }); return 'Quitaste el descuento.'; })}>

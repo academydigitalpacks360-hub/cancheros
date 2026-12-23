@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,6 +8,7 @@ import { hora, pesos, rango } from '@/lib/formato';
 import { useTema } from '@/lib/tema';
 
 const PCTS = [10, 20, 30, 40, 50];
+const POR_TIPO: Record<string, number> = { F5: 10, F6: 12, F7: 14, F8: 16, F9: 18, F11: 22 };
 
 /** Hoja que sale desde abajo al tocar una franja de la agenda: registrar, bloquear, cancelar o lanzar relámpago. */
 export function AccionesFranja({ cancha, franja: f, cerrar, listo }: {
@@ -23,6 +25,9 @@ export function AccionesFranja({ cancha, franja: f, cerrar, listo }: {
   const [error, setError] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [confirmar, setConfirmar] = useState<null | 'cancelar' | 'relampago'>(null);
+  const total = POR_TIPO[cancha.tipo] ?? 10;
+  const [cupos, setCupos] = useState(total);
+  const [aporte, setAporte] = useState(() => String(Math.ceil(f.precio / total / 1000) * 1000));
   const futura = new Date(f.inicio).getTime() > Date.now();
   const r = f.reserva;
 
@@ -70,13 +75,33 @@ export function AccionesFranja({ cancha, franja: f, cerrar, listo }: {
       ].filter(Boolean).join(' ');
     });
 
+  const partidoAbierto = () =>
+    hacer(async () => {
+      const x = await api<{ notificados: number }>(`/dueno/canchas/${cancha.id}/convocatoria`, {
+        method: 'POST',
+        body: { inicio: f.inicio, cupos, aporte: Number(aporte || 0) },
+      });
+      return `Partido abierto publicado. Avisamos a ${x.notificados} jugadores cercanos; cada uno paga ${pesos(Number(aporte || 0))} al llegar.`;
+    });
+
+  const noLlego = (valor: boolean) =>
+    hacer(async () => {
+      await api(`/dueno/reservas/${r!.id}/no-llego`, { method: 'POST', body: { no_llego: valor } });
+      return valor ? 'Marcado: el jugador no llegó. Cuenta en su asistencia.' : 'Listo, el jugador sí llegó.';
+    });
+
+  const verPartido = (id: string) => {
+    cerrar();
+    router.push({ pathname: '/partido/[id]', params: { id } });
+  };
+
   const selectorPct = (
     <View style={e.pcts}>
       {PCTS.map((p) => <Chip key={p} texto={`−${p} %`} activo={pct === p} onPress={() => setPct(p)} />)}
     </View>
   );
 
-  const ocupada = r && (f.estado === 'ocupada' || f.estado === 'en_pago');
+  const ocupada = r && (f.estado === 'ocupada' || f.estado === 'en_pago' || f.estado === 'pasada');
 
   return (
     <Modal transparent animationType="slide" visible onRequestClose={cerrar}>
@@ -97,11 +122,28 @@ export function AccionesFranja({ cancha, franja: f, cerrar, listo }: {
                   {r.origen !== 'bloqueo' && <Fila izq="Código" der={r.codigo} />}
                   {r.origen === 'app' && <Fila izq="Pagado por la app" der={pesos(r.pagado)} />}
                 </View>
+                {r.convocatoria && (
+                  <View style={[e.caja, { backgroundColor: t.avisoFondo }]}>
+                    <T v="fuerte" color={t.avisoTinta} style={{ marginTop: 8 }}>🏟️ Partido abierto: {r.convocatoria.aceptados} de {r.convocatoria.cupos} apuntados</T>
+                    <T v="pequeno" color={t.avisoTinta} style={{ marginBottom: 8 }}>Cada uno paga {pesos(r.convocatoria.aporte)} al llegar.</T>
+                  </View>
+                )}
+                {r.convocatoria && <Boton titulo="Ver apuntados" variante="secundario" onPress={() => verPartido(r.convocatoria!.id)} />}
+                {!futura && r.origen === 'app' && (r.estado === 'completada' || r.estado === 'confirmada' || r.estado === 'no_show') && (
+                  <View style={e.acciones}>
+                    <T v="pequeno" apagado>¿El jugador llegó? Si no llegó, cuenta en su porcentaje de asistencia.</T>
+                    {r.estado === 'no_show' ? (
+                      <Boton titulo="Sí llegó (deshacer)" variante="secundario" cargando={ocupado} onPress={() => noLlego(false)} />
+                    ) : (
+                      <Boton titulo="Marcar que no llegó" variante="secundario" cargando={ocupado} onPress={() => noLlego(true)} />
+                    )}
+                  </View>
+                )}
                 {f.estado === 'en_pago' && <Aviso tipo="info" texto="Un jugador está pagando esta franja. Si no paga en 10 minutos, se libera sola." />}
                 {futura && f.estado === 'ocupada' && (confirmar === null ? (
                   <View style={e.acciones}>
-                    <Boton titulo={r.origen === 'bloqueo' ? 'Quitar bloqueo' : 'Cancelar reserva'} variante="peligro" onPress={() => setConfirmar('cancelar')} />
-                    {r.origen !== 'bloqueo' && <Boton titulo="Cancelar y lanzar relámpago" variante="secundario" onPress={() => setConfirmar('relampago')} />}
+                    <Boton titulo={r.origen === 'bloqueo' ? 'Quitar bloqueo' : r.convocatoria ? 'Cancelar partido abierto' : 'Cancelar reserva'} variante="peligro" onPress={() => setConfirmar('cancelar')} />
+                    {r.origen !== 'bloqueo' && !r.convocatoria && <Boton titulo="Cancelar y lanzar relámpago" variante="secundario" onPress={() => setConfirmar('relampago')} />}
                   </View>
                 ) : (
                   <View style={e.acciones}>
@@ -123,6 +165,15 @@ export function AccionesFranja({ cancha, franja: f, cerrar, listo }: {
                   <Boton titulo="Registrar reserva" cargando={ocupado} onPress={() => reservar('manual')} />
                   <Boton titulo="Bloquear (mantenimiento, torneo…)" variante="secundario" deshabilitado={ocupado} onPress={() => reservar('bloqueo')} />
                 </View>
+                <View style={[e.separador, { backgroundColor: t.linea }]} />
+                <T v="fuerte">🏟️ Abrir partido abierto</T>
+                <T v="pequeno" apagado>Para llenar la cancha: avisamos a los jugadores cercanos y se apuntan sueltos. Cada uno te paga su parte al llegar.</T>
+                <T v="etiqueta" style={{ marginTop: 10 }}>Cupos</T>
+                <View style={e.pcts}>
+                  {[...new Set([total - 4, total - 2, total])].filter((n) => n >= 2).map((n) => <Chip key={n} texto={`${n} jugadores`} activo={cupos === n} onPress={() => { setCupos(n); setAporte(String(Math.ceil(f.precio / n / 1000) * 1000)); }} />)}
+                </View>
+                <Campo etiqueta="Cada jugador paga" valor={aporte} alCambiar={(v) => setAporte(v.replace(/\D/g, ''))} teclado="number-pad" max={7} ayuda={`Con ${cupos} jugadores recibes ${pesos(cupos * Number(aporte || 0))} (la hora vale ${pesos(f.precio)}).`} />
+                <Boton titulo="Publicar partido abierto" cargando={ocupado} onPress={partidoAbierto} />
                 <View style={[e.separador, { backgroundColor: t.linea }]} />
                 {f.estado === 'relampago' && f.oferta_id ? (
                   <Boton

@@ -6,6 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ProveedorModo, useModo } from '@/lib/modo';
+import { useNotificaciones } from '@/lib/notificaciones';
 import { ProveedorSesion, useSesion } from '@/lib/sesion';
 import { useTema } from '@/lib/tema';
 
@@ -15,6 +16,7 @@ function Navegacion() {
   const { listo, token } = useSesion();
   const t = useTema();
   const modo = useModo();
+  useNotificaciones(listo && !!token);
   const [fuentesListas, errorFuentes] = useFonts({
     Barlow_400Regular, Barlow_500Medium, Barlow_600SemiBold, Barlow_700Bold, BarlowCondensed_700Bold,
   });
@@ -39,6 +41,8 @@ function Navegacion() {
           <Stack.Screen name="pagar/[id]" options={{ gestureEnabled: false }} />
           <Stack.Screen name="confirmada/[id]" options={{ gestureEnabled: false }} />
           <Stack.Screen name="cromo" />
+          <Stack.Screen name="partido/[id]" />
+          <Stack.Screen name="convocar/[id]" />
         </Stack.Protected>
       </Stack>
     </>

@@ -2,6 +2,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Cromo } from '@/components/Cromo';
+import { Estadisticas } from '@/components/Estadisticas';
 import { Boton, Fila, Pantalla, T } from '@/components/ui';
 import { api, urlApi, type Usuario } from '@/lib/api';
 import { abrirLegal, abrirSoporte, useConfigApp } from '@/lib/ayuda';
@@ -50,9 +51,14 @@ export default function Cuenta() {
         </T>
         {u && (
           <View style={e.cromo}>
-            <Cromo nombre={u.nombre} numero={u.numero_camiseta} posicion={u.posicion} foto={u.foto_url ? urlApi(u.foto_url) : null} ancho={230} />
+            <Cromo nombre={u.nombre} numero={u.numero_camiseta} posicion={u.posicion} foto={u.foto_url ? urlApi(u.foto_url) : null} ancho={230} nivel={u.estadisticas?.nivel} partidos={u.estadisticas?.partidos} />
             {!u.foto_url && <T apagado v="pequeno" style={{ marginTop: 12, textAlign: 'center' }}>Sube tu foto y arma tu cromo de jugador.</T>}
             <Boton titulo={u.foto_url ? 'Editar mi cromo' : 'Armar mi cromo'} onPress={() => router.push('/cromo')} style={{ marginTop: 14, alignSelf: 'stretch' }} />
+            {u.estadisticas && modo === 'jugador' && (
+              <View style={{ alignSelf: 'stretch', marginTop: 14 }}>
+                <Estadisticas d={u.estadisticas} />
+              </View>
+            )}
           </View>
         )}
         <View style={[e.caja, { backgroundColor: t.suave }]}>

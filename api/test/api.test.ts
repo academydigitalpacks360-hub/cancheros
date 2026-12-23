@@ -545,3 +545,147 @@ describe('Fotos de canchas, términos y soporte', () => {
     assert.ok(rows[0].acepto_terminos_en instanceof Date);
   });
 });
+
+describe('Convocatorias y estadísticas', () => {
+  let cancha: string;
+  const cerca = (u: { id: string }, pos?: string) =>
+    pool.query(`update usuarios set ubicacion = st_setsrid(st_makepoint($2, $1), 4326)::geography, posicion = $4 where id = $3`, [BOGOTA.lat, BOGOTA.lng, u.id, pos ?? null]);
+  /** Reserva de la app ya pagada, directo en la base (el flujo de pago se prueba arriba). */
+  async function reservaConfirmada(jugadorId: string, inicio: string, fin: string, estado = 'confirmada') {
+    const { rows } = await pool.query(
+      `insert into reservas (cancha_id, jugador_id, origen, estado, horario, precio_lista, precio_total, pagado)
+       values ($1, $2, 'app', $5, tstzrange($3, $4), 90000, 90000, 27000) returning id`,
+      [cancha, jugadorId, inicio, fin, estado],
+    );
+    return rows[0].id as string;
+  }
+  const avisos = async (u: { id: string }, tipo: string) =>
+    (await pool.query(`select count(*) as n from notificaciones where usuario_id = $1 and tipo = $2`, [u.id, tipo])).rows[0].n;
+
+  before(async () => {
+    const ca = await api('POST', `/complejos/${complejoId}/canchas`, dueno.token, {
+      nombre: 'Cancha Convocatorias', tipo: 'F5', precio_hora: 90000,
+      horarios: [0, 1, 2, 3, 4, 5, 6].map((d) => ({ dia_semana: d, abre: '08:00', cierra: '00:00' })),
+    });
+    cancha = ca.body.id;
+  });
+
+  test('"me faltan jugadores": avisa cerca, el capitán acepta y se comparten contactos', async () => {
+    const capitan = await nuevoUsuario('Capitán');
+    const [p1, p2, arquero, lejos] = await Promise.all(['Pipe', 'Santi', 'Arquero', 'Lejos'].map(nuevoUsuario));
+    await cerca(p1, 'delantero');
+    await cerca(p2);
+    await cerca(arquero, 'arquero');
+    const reserva = await reservaConfirmada(capitan.id, a(18), a(19));
+
+    const c = await api('POST', `/reservas/${reserva}/convocatoria`, capitan.token, { faltan: 2, posicion: 'delantero', aporte: 9000, mensaje: 'Nivel medio' });
+    assert.equal(c.status, 201, JSON.stringify(c.body));
+    const id = c.body.id;
+    assert.equal(await avisos(p1, 'convocatoria'), 1);
+    assert.equal(await avisos(p2, 'convocatoria'), 1); // sin posición registrada también le llega
+    assert.equal(await avisos(arquero, 'convocatoria'), 0); // buscan delantero
+    assert.equal(await avisos(lejos, 'convocatoria'), 0); // sin ubicación
+    assert.equal((await api('POST', `/reservas/${reserva}/convocatoria`, capitan.token, { faltan: 1, aporte: 0 })).status, 409);
+    assert.equal((await api('POST', `/reservas/${reserva}/convocatoria`, p1.token, { faltan: 1, aporte: 0 })).status, 404);
+
+    const lista = await api('GET', `/convocatorias?lat=${BOGOTA.lat}&lng=${BOGOTA.lng}`, p1.token);
+    const vista = lista.body.convocatorias.find((x: { id: string }) => x.id === id);
+    assert.ok(vista, 'p1 ve la convocatoria');
+    assert.deepEqual([vista.cupos, vista.aporte, vista.aceptados, vista.creador.nombre], [2, 9000, 0, 'Capitán']);
+    assert.ok(!(await api('GET', `/convocatorias?lat=${BOGOTA.lat}&lng=${BOGOTA.lng}`, capitan.token)).body.convocatorias.some((x: { id: string }) => x.id === id));
+
+    assert.equal((await api('POST', `/convocatorias/${id}/unirme`, p1.token)).body.estado, 'pendiente');
+    assert.equal(await avisos(capitan, 'convocatoria_postulado'), 1);
+    assert.equal((await api('POST', `/convocatorias/${id}/unirme`, capitan.token)).status, 409);
+
+    const delCapitan = await api('GET', `/convocatorias/${id}`, capitan.token);
+    assert.equal(delCapitan.body.soy_creador, true);
+    assert.equal(delCapitan.body.jugadores.length, 1);
+    assert.equal(delCapitan.body.jugadores[0].telefono, null); // pendiente: aún no se comparte
+    assert.equal(delCapitan.body.jugadores[0].estadisticas.nivel, 'novato');
+    assert.equal((await api('GET', `/convocatorias/${id}`, p1.token)).body.contacto, null);
+
+    assert.equal((await api('POST', `/convocatorias/${id}/jugadores/${p1.id}`, p2.token, { accion: 'aceptar' })).status, 403);
+    assert.equal((await api('POST', `/convocatorias/${id}/jugadores/${p1.id}`, capitan.token, { accion: 'aceptar' })).status, 200);
+    assert.equal(await avisos(p1, 'convocatoria_aceptado'), 1);
+    assert.match((await api('GET', `/convocatorias/${id}`, p1.token)).body.contacto, /^\+57/);
+    assert.match((await api('GET', `/convocatorias/${id}`, capitan.token)).body.jugadores[0].telefono, /^\+57/);
+
+    await api('POST', `/convocatorias/${id}/unirme`, p2.token);
+    await api('POST', `/convocatorias/${id}/jugadores/${p2.id}`, capitan.token, { accion: 'rechazar' });
+    assert.equal((await api('POST', `/convocatorias/${id}/unirme`, p2.token)).body.error, 'rechazado');
+
+    const mis = await api('GET', '/me/reservas', capitan.token);
+    assert.equal(mis.body.reservas.find((r: { id: string }) => r.id === reserva).convocatoria_id, id);
+
+    // Si el capitán cancela la reserva, la convocatoria se cierra y se avisa a los aceptados.
+    assert.equal((await api('POST', `/reservas/${reserva}/cancelar`, capitan.token)).status, 200);
+    assert.equal((await api('GET', `/convocatorias/${id}`, capitan.token)).body.estado, 'cerrada');
+    assert.equal(await avisos(p1, 'convocatoria_cancelada'), 1);
+  });
+
+  test('partido abierto del dueño: se llena con quien se apunte y al cerrarlo se libera la hora', async () => {
+    const [x1, x2, x3] = await Promise.all(['Uno', 'Dos', 'Tres'].map(nuevoUsuario));
+    await cerca(x1);
+    const c = await api('POST', `/dueno/canchas/${cancha}/convocatoria`, dueno.token, { inicio: a(20), cupos: 2, aporte: 9000 });
+    assert.equal(c.status, 201, JSON.stringify(c.body));
+    assert.ok(c.body.notificados >= 1);
+    assert.equal((await api('POST', `/dueno/canchas/${cancha}/convocatoria`, jugador.token, { inicio: a(21), cupos: 2, aporte: 0 })).status, 403);
+    // La hora ya no está libre para reservar.
+    const disp = await api('GET', `/canchas/${cancha}/disponibilidad?fecha=${manana}`);
+    assert.equal(disp.body.franjas.find((f: { inicio: string }) => new Date(f.inicio).getTime() === new Date(a(20)).getTime()).estado, 'ocupada');
+
+    const id = c.body.id;
+    assert.equal((await api('POST', `/convocatorias/${id}/unirme`, x1.token)).body.estado, 'aceptado');
+    assert.equal((await api('POST', `/convocatorias/${id}/unirme`, x2.token)).body.estado, 'aceptado');
+    assert.equal((await api('GET', `/convocatorias/${id}`, x1.token)).body.estado, 'completa');
+    assert.equal((await api('POST', `/convocatorias/${id}/unirme`, x3.token)).status, 409);
+
+    const agenda = await api('GET', `/dueno/complejos/${complejoId}/agenda?fecha=${manana}`, dueno.token);
+    const f = agenda.body.canchas.find((x: { id: string }) => x.id === cancha).franjas.find((x: { reserva: unknown }) => x.reserva);
+    assert.deepEqual([f.reserva.convocatoria.aceptados, f.reserva.convocatoria.cupos], [2, 2]);
+
+    assert.equal((await api('POST', `/convocatorias/${id}/retirarme`, x2.token)).status, 200);
+    assert.equal((await api('GET', `/convocatorias/${id}`, x1.token)).body.estado, 'abierta');
+
+    assert.equal((await api('POST', `/convocatorias/${id}/cerrar`, x1.token)).status, 403);
+    assert.equal((await api('POST', `/convocatorias/${id}/cerrar`, dueno.token)).status, 200);
+    const libre = await api('GET', `/canchas/${cancha}/disponibilidad?fecha=${manana}`);
+    assert.equal(libre.body.franjas.find((f: { inicio: string }) => new Date(f.inicio).getTime() === new Date(a(20)).getTime()).estado, 'libre');
+    assert.equal(await avisos(x1, 'convocatoria_cancelada'), 1);
+  });
+
+  test('estadísticas: partidos, asistencia, fair play, racha y no llegó', async () => {
+    const capi = await nuevoUsuario('Capi');
+    const crack = await nuevoUsuario('Crack');
+    const dias = (n: number, h: number) => new Date(Date.now() - n * 86_400_000 + h * 3_600_000).toISOString();
+    // Capi jugó hace 1 y 8 días (dos semanas seguidas), y faltó hace 15.
+    await reservaConfirmada(capi.id, dias(1, -3), dias(1, -2), 'completada');
+    const pasada = await reservaConfirmada(capi.id, dias(8, -3), dias(8, -2), 'completada');
+    const falta = await reservaConfirmada(capi.id, dias(15, -3), dias(15, -2), 'completada');
+    assert.equal((await api('POST', `/dueno/reservas/${falta}/no-llego`, jugador.token)).status, 403);
+    assert.equal((await api('POST', `/dueno/reservas/${falta}/no-llego`, dueno.token)).status, 200);
+
+    // Crack se unió al partido de hace 8 días y el capitán le dio 5 estrellas.
+    const { rows } = await pool.query(
+      `insert into convocatorias (tipo, reserva_id, creador_id, cupos, aporte, estado) values ('equipo', $1, $2, 1, 0, 'completa') returning id`,
+      [pasada, capi.id],
+    );
+    await pool.query(`insert into convocatoria_jugadores (convocatoria_id, jugador_id, estado) values ($1, $2, 'aceptado')`, [rows[0].id, crack.id]);
+    const cal = await api('POST', `/convocatorias/${rows[0].id}/jugadores/${crack.id}/calificar`, capi.token, { asistio: true, estrellas: 5 });
+    assert.equal(cal.status, 200, JSON.stringify(cal.body));
+
+    const s = (await api('GET', '/me', capi.token)).body.estadisticas;
+    assert.deepEqual([s.partidos, s.ausencias, s.asistencia_pct, s.canchas], [2, 1, 67, 1]);
+    assert.ok(s.racha_semanas >= 1);
+    assert.equal(s.nivel, 'novato');
+    assert.equal(s.siguiente_nivel.faltan, 3);
+    const c = (await api('GET', '/me', crack.token)).body.estadisticas;
+    assert.deepEqual([c.partidos, c.fair_play], [1, 5]);
+
+    // Si el capitán marca que no llegó, deja de contar.
+    await api('POST', `/convocatorias/${rows[0].id}/jugadores/${crack.id}/calificar`, capi.token, { asistio: false });
+    const c2 = (await api('GET', '/me', crack.token)).body.estadisticas;
+    assert.deepEqual([c2.partidos, c2.asistencia_pct, c2.fair_play], [0, 0, null]);
+  });
+});

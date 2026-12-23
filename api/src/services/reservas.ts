@@ -14,7 +14,7 @@ export const COLUMNAS_RESERVA = `
 
 export async function verReserva(id: string, c: Cliente | typeof pool = pool) {
   const { rows } = await c.query(
-    `select ${COLUMNAS_RESERVA}, ca.nombre as cancha, co.nombre as complejo, co.direccion
+    `select ${COLUMNAS_RESERVA}, ca.nombre as cancha, ca.tipo as tipo_cancha, co.nombre as complejo, co.direccion
        from reservas r join canchas ca on ca.id = r.cancha_id join complejos co on co.id = ca.complejo_id
       where r.id = $1`,
     [id],

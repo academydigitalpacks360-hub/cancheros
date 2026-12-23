@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, G, LinearGradient, Path, Pattern, RadialGradient, Rect, Stop } from 'react-native-svg';
-import type { Posicion } from '@/lib/api';
+import type { Nivel, Posicion } from '@/lib/api';
 import { fuentes } from '@/lib/tema';
 
 /** Color, abreviatura y nombre de cada posición en el cromo. */
@@ -13,6 +13,14 @@ export const POSICIONES: Record<Posicion, { nombre: string; corto: string; color
 };
 const SIN_POSICION = { nombre: 'Jugador', corto: '—', color: '#4c6656', oscuro: '#1f3328' };
 
+/** El borde del cromo sube de categoría con los partidos jugados. */
+export const NIVELES: Record<Nivel, { nombre: string; borde: string; tinta: string }> = {
+  novato: { nombre: 'NOVATO', borde: '#fbf7ee', tinta: '#4c6656' },
+  titular: { nombre: 'TITULAR', borde: '#c9d1d8', tinta: '#3b4a57' },
+  crack: { nombre: 'CRACK', borde: '#e6b93a', tinta: '#6b4c00' },
+  leyenda: { nombre: 'LEYENDA', borde: '#2a1748', tinta: '#e6b93a' },
+};
+
 export const PROPORCION = 1.4; // alto / ancho, como un cromo de álbum
 
 /**
@@ -20,8 +28,11 @@ export const PROPORCION = 1.4; // alto / ancho, como un cromo de álbum
  * según la posición, el número de camiseta grande, el nombre en una franja y la posición.
  * Diseño propio de Cancheros.
  */
-export function Cromo({ nombre, numero, posicion, foto, ancho = 280 }: {
+export function Cromo({ nombre, numero, posicion, foto, ancho = 280, nivel, partidos }: {
   nombre: string;
+  /** Nivel por partidos jugados: cambia el borde. */
+  nivel?: Nivel;
+  partidos?: number;
   numero?: number | null;
   posicion?: Posicion | null;
   /** URI de la foto (local o de la API). */
@@ -40,10 +51,11 @@ export function Cromo({ nombre, numero, posicion, foto, ancho = 280 }: {
   const bh = Math.round(h * 0.28); // alto de la franja del nombre
   const nombreCromo = (nombre || 'Tu nombre').toUpperCase();
   const numeroTexto = numero === null || numero === undefined ? '' : String(numero);
-  const etiqueta = `Cromo de ${nombre || 'jugador'}${numeroTexto ? `, número ${numeroTexto}` : ''}, ${p.nombre}`;
+  const n = nivel ? NIVELES[nivel] : null;
+  const etiqueta = `Cromo de ${nombre || 'jugador'}${numeroTexto ? `, número ${numeroTexto}` : ''}, ${p.nombre}${n ? `, nivel ${n.nombre.toLowerCase()}` : ''}${partidos !== undefined ? `, ${partidos} partidos` : ''}`;
 
   return (
-    <View accessible accessibilityRole="image" accessibilityLabel={etiqueta} style={[e.sticker, { width: ancho, height: alto, padding: borde, borderRadius: ancho * 0.06 }]}>
+    <View accessible accessibilityRole="image" accessibilityLabel={etiqueta} style={[e.sticker, { width: ancho, height: alto, padding: borde, borderRadius: ancho * 0.06 }, n && { backgroundColor: n.borde }]}>
       <View style={[e.carta, { width: w, height: h, borderRadius: ancho * 0.035 }]}>
         {/* Fondo: degradado del color de la posición, rayas diagonales y un balón de agua. */}
         <Svg width={w} height={h} style={StyleSheet.absoluteFill}>
@@ -99,6 +111,11 @@ export function Cromo({ nombre, numero, posicion, foto, ancho = 280 }: {
           <View style={[e.marca, { top: 8 * s, right: 8 * s, paddingHorizontal: 7 * s, paddingVertical: 2 * s, borderRadius: 5 * s }]}>
             <Text style={[e.marcaTexto, { fontSize: 11 * s }]}>CANCHEROS</Text>
           </View>
+          {n && (
+            <View style={[e.marca, { top: 30 * s, right: 8 * s, paddingHorizontal: 7 * s, paddingVertical: 2 * s, borderRadius: 5 * s, backgroundColor: nivel === 'novato' ? 'rgba(0,0,0,0.35)' : n.borde }]}>
+              <Text style={[e.marcaTexto, { fontSize: 11 * s, color: nivel === 'novato' ? '#fff' : n.tinta }]}>★ {n.nombre}</Text>
+            </View>
+          )}
         </View>
 
         {/* Franja con el nombre y la posición. */}
@@ -115,7 +132,10 @@ export function Cromo({ nombre, numero, posicion, foto, ancho = 280 }: {
               <View style={[e.posCorta, { backgroundColor: p.color, paddingHorizontal: 7 * s, borderRadius: 5 * s }]}>
                 <Text style={[e.posCortaTexto, { fontSize: 15 * s, lineHeight: 21 * s }]}>{p.corto}</Text>
               </View>
-              <Text style={[e.posNombre, { fontSize: 16 * s }]}>{p.nombre}</Text>
+              <Text style={[e.posNombre, { fontSize: 16 * s, flex: 1 }]} numberOfLines={1}>{p.nombre}</Text>
+              {partidos !== undefined && (
+                <Text style={[e.posNombre, { fontSize: 15 * s, fontFamily: fuentes.titulo, color: '#0e1f15' }]}>{partidos} PJ</Text>
+              )}
             </View>
           </View>
         </View>

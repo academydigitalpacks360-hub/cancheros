@@ -119,7 +119,7 @@ export interface FranjaAgenda {
   precio: number;
   descuento_pct: number;
   oferta_id: string | null;
-  reserva: { id: string; codigo: string; origen: 'app' | 'manual' | 'bloqueo'; cliente: string | null; pagado: number } | null;
+  reserva: { id: string; codigo: string; origen: 'app' | 'manual' | 'bloqueo'; cliente: string | null; pagado: number; convocatoria: { id: string; cupos: number; aceptados: number; aporte: number } | null } | null;
 }
 
 export interface CanchaAgenda {

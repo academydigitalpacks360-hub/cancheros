@@ -101,6 +101,8 @@ export type EstadoReserva = 'pendiente_pago' | 'confirmada' | 'cancelada' | 'exp
 
 export interface Reserva {
   id: string;
+  /** Convocatoria viva de esta reserva, si el capitán pidió jugadores. */
+  convocatoria_id?: string | null;
   codigo: string;
   cancha_id: string;
   estado: EstadoReserva;
@@ -130,6 +132,74 @@ export interface Usuario {
   posicion?: Posicion | null;
   /** Relativa a la API (usa urlApi). Null si no tiene foto. */
   foto_url?: string | null;
+  estadisticas?: Estadisticas;
+}
+
+export type Nivel = 'novato' | 'titular' | 'crack' | 'leyenda';
+
+export interface Estadisticas {
+  partidos: number;
+  ausencias: number;
+  asistencia_pct: number | null;
+  fair_play: number | null;
+  calificaciones: number;
+  canchas: number;
+  racha_semanas: number;
+  nivel: Nivel;
+  nivel_nombre: string;
+  siguiente_nivel: { nombre: string; faltan: number } | null;
+}
+
+/** Datos de cromo de otro jugador. */
+export interface JugadorMini {
+  id: string;
+  nombre: string;
+  numero_camiseta: number | null;
+  posicion: Posicion | null;
+  foto_url: string | null;
+}
+
+export type EstadoEnConvocatoria = 'pendiente' | 'aceptado' | 'rechazado' | 'retirado' | 'creador' | null;
+
+export interface Convocatoria {
+  id: string;
+  tipo: 'equipo' | 'complejo';
+  cupos: number;
+  posicion: Posicion | null;
+  aporte: number;
+  mensaje: string | null;
+  estado: 'abierta' | 'completa' | 'cerrada';
+  creador_id: string;
+  reserva_id: string;
+  inicio: string;
+  fin: string;
+  reserva_estado: EstadoReserva;
+  cancha_id: string;
+  cancha: string;
+  tipo_cancha: TipoCancha;
+  complejo: string;
+  direccion: string;
+  ciudad: string;
+  lat: number;
+  lng: number;
+  aceptados: number;
+  pendientes: number;
+  creador: JugadorMini;
+  km?: number;
+  mi_estado: EstadoEnConvocatoria;
+}
+
+export interface ConvocatoriaDetalle extends Convocatoria {
+  soy_creador: boolean;
+  /** Celular del capitán o del complejo, solo si ya estás dentro. */
+  contacto: string | null;
+  jugadores: (JugadorMini & {
+    estado: 'pendiente' | 'aceptado';
+    asistio: boolean | null;
+    calificacion: number | null;
+    telefono: string | null;
+    estadisticas: Estadisticas;
+  })[];
 }
 
 /** Dirección completa de algo que sirve la API, como la foto del cromo. */
@@ -157,7 +227,15 @@ export interface FranjaAgenda {
   precio: number;
   descuento_pct: number;
   oferta_id: string | null;
-  reserva: { id: string; codigo: string; origen: 'app' | 'manual' | 'bloqueo'; cliente: string | null; pagado: number } | null;
+  reserva: {
+    id: string;
+    codigo: string;
+    origen: 'app' | 'manual' | 'bloqueo';
+    estado: EstadoReserva;
+    cliente: string | null;
+    pagado: number;
+    convocatoria: { id: string; cupos: number; aceptados: number; estado: string; aporte: number } | null;
+  } | null;
 }
 
 export interface CanchaAgenda {

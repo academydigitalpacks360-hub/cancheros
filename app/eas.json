@@ -6,12 +6,20 @@
   "build": {
     "preview": {
       "distribution": "internal",
-      "android": { "buildType": "apk" },
-      "env": { "EXPO_PUBLIC_API_URL": "https://cancheros-api.onrender.com" }
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://cancheros-api.onrender.com"
+      },
+      "environment": "preview"
     },
     "production": {
       "autoIncrement": true,
-      "env": { "EXPO_PUBLIC_API_URL": "https://cancheros-api.onrender.com" }
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://cancheros-api.onrender.com"
+      },
+      "environment": "production"
     }
   }
 }

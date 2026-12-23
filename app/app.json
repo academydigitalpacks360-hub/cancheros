@@ -49,9 +49,15 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Usamos tus fotos para que elijas la foto de tu cromo de jugador.",
-          "cameraPermission": "Usamos la cámara para que te tomes la foto de tu cromo de jugador.",
+          "photosPermission": "Usamos tus fotos para tu cromo de jugador y, si eres dueño, para las fotos de tus canchas.",
+          "cameraPermission": "Usamos la cámara para la foto de tu cromo y, si eres dueño, para fotografiar tus canchas.",
           "microphonePermission": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#13803f"
         }
       ]
     ],

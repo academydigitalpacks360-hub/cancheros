@@ -236,6 +236,8 @@ function estilo(t: Tema, f: FranjaAgenda): { fondo: string; tinta: string; texto
   if (f.estado === 'pasada') return { fondo: t.suave, tinta: t.apagado, texto: r ? (r.cliente ?? 'Ocupada') : 'Ya pasó' };
   if (f.estado === 'en_pago') return { fondo: t.avisoFondo, tinta: t.avisoTinta, texto: 'Jugador pagando…' };
   if (f.estado === 'relampago') return { fondo: t.oscuro ? '#3a2a00' : '#fff4cc', tinta: t.oscuro ? '#ffd966' : '#7a5600', texto: `Relámpago −${f.descuento_pct} %`, detalle: pesos(f.precio) };
+  if (r?.convocatoria) return { fondo: t.oscuro ? '#3a1f0f' : '#ffe9da', tinta: t.oscuro ? '#ffc9a6' : '#8a3300', texto: `🏟️ Partido abierto ${r.convocatoria.aceptados}/${r.convocatoria.cupos}`, detalle: pesos(r.convocatoria.aporte) + ' c/u' };
+  if (r && r.estado === 'no_show') return { fondo: t.errorFondo, tinta: t.errorTinta, texto: r.cliente || 'Reserva', detalle: 'No llegó' };
   if (r && r.origen === 'app') return { fondo: t.verde, tinta: t.blanco, texto: r.cliente || 'Reserva', detalle: 'App' };
   if (r && r.origen === 'manual') return { fondo: t.oscuro ? '#13304d' : '#dcebff', tinta: t.oscuro ? '#a9cfff' : '#0b4a8f', texto: r.cliente || 'Reserva', detalle: 'Manual' };
   if (r && r.origen === 'bloqueo') return { fondo: t.oscuro ? '#2a2a2a' : '#e4e4e4', tinta: t.apagado, texto: r.cliente || 'Bloqueada', detalle: 'Bloqueo' };

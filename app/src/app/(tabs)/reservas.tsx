@@ -117,6 +117,15 @@ function TarjetaReserva({ r, alCambiar }: { r: Reserva; alCambiar: (mensaje: str
       {r.estado === 'pendiente_pago' && futura && (
         <Boton titulo="Terminar el pago" onPress={() => router.push({ pathname: '/pagar/[id]', params: { id: r.id } })} style={{ marginTop: 10 }} />
       )}
+      {r.estado === 'confirmada' && futura && (
+        <Boton
+          titulo={r.convocatoria_id ? '👥 Ver mi convocatoria' : '👥 Me faltan jugadores'}
+          onPress={() => r.convocatoria_id
+            ? router.push({ pathname: '/partido/[id]', params: { id: r.convocatoria_id } })
+            : router.push({ pathname: '/convocar/[id]', params: { id: r.id } })}
+          style={{ marginTop: 10 }}
+        />
+      )}
       {error && <Aviso texto={error} />}
       {activa && futura && (
         confirmar ? (

@@ -61,6 +61,8 @@ export const config = {
   maxApartados: 2,
   /** Radio en km para avisar a jugadores de una cancha relámpago. */
   radioRelampagoKm: 5,
+  /** Radio en km para avisar de convocatorias (faltan jugadores / partido abierto). */
+  radioConvocatoriaKm: 10,
   otpMinutos: 5,
   otpMaxIntentos: 5,
 };

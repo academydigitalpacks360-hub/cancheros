@@ -5,6 +5,8 @@ import { AppError, noEncontrado } from '../errores.js';
 import { autenticar } from '../services/auth.js';
 import { metodosEnApp } from '../services/pasarelas/index.js';
 import { guardarFoto, numeroCamiseta, posicion, quitarFoto, verPerfil } from '../services/perfil.js';
+import { calificar, cerrar, cerrarPorReserva, convocarEquipo, convocatoriasCerca, decidir, misConvocatorias, retirarme, unirme, verConvocatoria } from '../services/convocatorias.js';
+import { estadisticasDe } from '../services/estadisticas.js';
 import { COLUMNAS_RESERVA, apartar, cancelarPorJugador, pagar, soltar, verReserva } from '../services/reservas.js';
 
 const uuid = z.object({ id: z.string().uuid() });
@@ -12,7 +14,7 @@ const uuid = z.object({ id: z.string().uuid() });
 export async function rutasJugador(app: FastifyInstance) {
   app.addHook('preHandler', autenticar);
 
-  app.get('/me', async (req) => verPerfil(req.usuarioId));
+  app.get('/me', async (req) => ({ ...(await verPerfil(req.usuarioId)), estadisticas: await estadisticasDe(req.usuarioId) }));
 
   /** Datos del cromo del jugador. Null borra el número o la posición. */
   app.patch('/me', async (req) => {
@@ -60,7 +62,8 @@ export async function rutasJugador(app: FastifyInstance) {
 
   app.get('/me/reservas', async (req) => {
     const { rows } = await pool.query(
-      `select ${COLUMNAS_RESERVA}, ca.nombre as cancha, co.nombre as complejo
+      `select ${COLUMNAS_RESERVA}, ca.nombre as cancha, co.nombre as complejo,
+              (select cv.id from convocatorias cv where cv.reserva_id = r.id and cv.estado <> 'cerrada') as convocatoria_id
          from reservas r join canchas ca on ca.id = r.cancha_id join complejos co on co.id = ca.complejo_id
         where r.jugador_id = $1 and r.estado not in ('expirada')
         order by lower(r.horario) desc limit 100`,
@@ -96,7 +99,64 @@ export async function rutasJugador(app: FastifyInstance) {
 
   app.post('/reservas/:id/soltar', async (req) => soltar(req.usuarioId, uuid.parse(req.params).id));
 
-  app.post('/reservas/:id/cancelar', async (req) => cancelarPorJugador(req.usuarioId, uuid.parse(req.params).id));
+  app.post('/reservas/:id/cancelar', async (req) => {
+    const { id } = uuid.parse(req.params);
+    const r = await cancelarPorJugador(req.usuarioId, id);
+    await cerrarPorReserva(id);
+    return r;
+  });
+
+  // ---------------------------------------------------------------- convocatorias
+
+  /** "Me faltan jugadores": el capitán convoca desde su reserva. El aporte se paga por fuera (efectivo o Nequi). */
+  app.post('/reservas/:id/convocatoria', async (req, reply) => {
+    const { id } = uuid.parse(req.params);
+    const b = z
+      .object({
+        faltan: z.number().int().min(1).max(21),
+        posicion: posicion.nullable().optional(),
+        aporte: z.number().int().min(0).max(1_000_000),
+        mensaje: z.string().max(200).optional(),
+      })
+      .parse(req.body);
+    reply.code(201);
+    return convocarEquipo(req.usuarioId, id, b);
+  });
+
+  app.get('/convocatorias', async (req) => {
+    const q = z
+      .object({
+        lat: z.coerce.number().min(-90).max(90),
+        lng: z.coerce.number().min(-180).max(180),
+        radio_km: z.coerce.number().positive().max(50).default(15),
+      })
+      .parse(req.query);
+    return { convocatorias: await convocatoriasCerca(req.usuarioId, q.lat, q.lng, q.radio_km) };
+  });
+
+  app.get('/me/convocatorias', async (req) => ({ convocatorias: await misConvocatorias(req.usuarioId) }));
+
+  app.get('/convocatorias/:id', async (req) => verConvocatoria(req.usuarioId, uuid.parse(req.params).id));
+
+  app.post('/convocatorias/:id/unirme', async (req) => unirme(req.usuarioId, uuid.parse(req.params).id));
+
+  app.post('/convocatorias/:id/retirarme', async (req) => retirarme(req.usuarioId, uuid.parse(req.params).id));
+
+  app.post('/convocatorias/:id/cerrar', async (req) => cerrar(req.usuarioId, uuid.parse(req.params).id));
+
+  const jugadorEn = z.object({ id: z.string().uuid(), jugador: z.string().uuid() });
+
+  app.post('/convocatorias/:id/jugadores/:jugador', async (req) => {
+    const p = jugadorEn.parse(req.params);
+    const b = z.object({ accion: z.enum(['aceptar', 'rechazar']) }).parse(req.body);
+    return decidir(req.usuarioId, p.id, p.jugador, b.accion === 'aceptar');
+  });
+
+  app.post('/convocatorias/:id/jugadores/:jugador/calificar', async (req) => {
+    const p = jugadorEn.parse(req.params);
+    const b = z.object({ asistio: z.boolean(), estrellas: z.number().int().min(1).max(5).optional() }).parse(req.body);
+    return calificar(req.usuarioId, p.id, p.jugador, b);
+  });
 
   app.post('/reservas/:id/resena', async (req, reply) => {
     const { id } = uuid.parse(req.params);

@@ -67,19 +67,26 @@ const TERMINOS = () => `
 <li>El dueño trata los datos de los jugadores que recibe (nombre, celular) solo para atender la reserva, conforme a la Ley 1581 de 2012.</li>
 </ul>
 
-<h2>6. Uso correcto</h2>
+<h2>6. Convocatorias de jugadores</h2>
+<ul>
+<li>Quien tiene una reserva confirmada puede avisar que le faltan jugadores. Quien se postula queda en el partido cuando el capitán lo acepta. Los complejos pueden abrir "partidos abiertos" en horas libres, donde se entra al apuntarse.</li>
+<li>El aporte de cada jugador lo define quien convoca y se paga <b>por fuera de la app</b> (efectivo, Nequi u otro medio) directamente al capitán o al complejo. Cancheros no recibe ni garantiza esos pagos.</li>
+<li>Si te apuntas y no puedes ir, retírate a tiempo desde la app. Quien convoca puede marcar si llegaste y darte una calificación de fair play, que sale en tus estadísticas.</li>
+</ul>
+
+<h2>7. Uso correcto</h2>
 <p>No está permitido: usar la plataforma para fines ilegales; acaparar horas sin intención de jugar; suplantar a otras personas; intentar acceder a cuentas o sistemas ajenos; ni publicar contenido ofensivo, falso o que infrinja derechos de terceros.</p>
 
-<h2>7. Responsabilidad</h2>
+<h2>8. Responsabilidad</h2>
 <p>Cancheros procura que la plataforma funcione de forma continua y segura, pero puede tener interrupciones por mantenimiento o fallas ajenas. Cancheros no responde por lesiones, daños o pérdidas ocurridos dentro de los complejos ni por la calidad del servicio que presta cada complejo, sin perjuicio de las obligaciones que la ley le asigne como intermediario.</p>
 
-<h2>8. Propiedad intelectual</h2>
+<h2>9. Propiedad intelectual</h2>
 <p>La marca, el diseño y el software de Cancheros pertenecen a su operador. Los cromos de jugador son un diseño propio de Cancheros; la foto sigue siendo de quien la sube.</p>
 
-<h2>9. Cambios</h2>
+<h2>10. Cambios</h2>
 <p>Podemos actualizar estos términos. Si los cambios son importantes, te avisaremos en la app antes de que apliquen.</p>
 
-<h2>10. Ley aplicable y contacto</h2>
+<h2>11. Ley aplicable y contacto</h2>
 <p>Estos términos se rigen por las leyes de la República de Colombia. Para quejas, reclamos o dudas, escríbenos: ${contacto()}</p>
 `;
 
@@ -106,7 +113,8 @@ const PRIVACIDAD = () => `
 <li>Crear y proteger tu cuenta, y enviarte el código de entrada.</li>
 <li>Mostrarte canchas cercanas y gestionar tus reservas, pagos, cancelaciones y devoluciones.</li>
 <li>Compartir con el complejo donde reservas tu nombre y el código de la reserva, para que te reciban.</li>
-<li>Mostrar tu cromo (foto, nombre, número y posición) dentro de la plataforma.</li>
+<li>Mostrar tu cromo (foto, nombre, número, posición y estadísticas de juego: partidos jugados, asistencia, fair play y nivel) dentro de la plataforma.</li>
+<li>Avisarte de partidos cercanos que necesitan jugadores, según tu ubicación y tu posición.</li>
 <li>Avisarte sobre tus reservas y, si lo permites, sobre ofertas relámpago cercanas.</li>
 <li>Atender soporte, quejas y reclamos, prevenir fraudes y cumplir obligaciones legales y contables.</li>
 </ul>
@@ -115,6 +123,7 @@ const PRIVACIDAD = () => `
 <h2>4. Con quién los compartimos</h2>
 <ul>
 <li>Con el <b>complejo</b> donde reservas, solo lo necesario para la reserva.</li>
+<li>En las <b>convocatorias</b> ("me faltan jugadores" o "partido abierto"): quien convoca ve el cromo de quienes se postulan. Cuando te aceptan, tu <b>número de celular</b> se comparte con quien convocó, y el suyo contigo, para coordinar el partido.</li>
 <li>Con <b>proveedores</b> que nos ayudan a prestar el servicio: pasarelas de pago, servicios de mensajes de texto y servicios de alojamiento en la nube. Algunos pueden estar fuera de Colombia; en ese caso exigimos que protejan los datos con estándares adecuados.</li>
 <li>Con <b>autoridades</b>, cuando la ley lo exija.</li>
 </ul>

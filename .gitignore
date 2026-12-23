@@ -1,3 +1,6 @@
 node_modules
 dist
 .env
+
+# Firebase (se escribe en el build desde un secreto)
+app/google-services.json

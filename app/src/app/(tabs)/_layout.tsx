@@ -17,6 +17,13 @@ const Icono = {
       <Path d="M3 10h18M8 3v4M16 3v4" />
     </Svg>
   ),
+  partidos: (c: string) => (
+    <Svg width={24} height={24} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={2}>
+      <Circle cx={9} cy={8} r={3.2} />
+      <Path d="M3 20c.8-3.4 3.2-5.4 6-5.4s5.2 2 6 5.4" />
+      <Path d="M18 8v6M15 11h6" />
+    </Svg>
+  ),
   agenda: (c: string) => (
     <Svg width={24} height={24} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={2}>
       <Rect x={3} y={4} width={18} height={16} rx={2} />
@@ -48,6 +55,7 @@ export default function Pestanas() {
         sceneStyle: { backgroundColor: t.fondo },
       }}>
       <Tabs.Screen name="index" options={{ title: 'Explorar', href: jugador ? undefined : null, tabBarIcon: ({ color }) => Icono.explorar(String(color)) }} />
+      <Tabs.Screen name="partidos" options={{ title: 'Partidos', href: jugador ? undefined : null, tabBarIcon: ({ color }) => Icono.partidos(String(color)) }} />
       <Tabs.Screen name="reservas" options={{ title: 'Mis reservas', href: jugador ? undefined : null, tabBarIcon: ({ color }) => Icono.reservas(String(color)) }} />
       <Tabs.Screen name="agenda" options={{ title: 'Mi complejo', href: jugador ? null : undefined, tabBarIcon: ({ color }) => Icono.agenda(String(color)) }} />
       <Tabs.Screen name="cuenta" options={{ title: 'Cuenta', tabBarIcon: ({ color }) => Icono.cuenta(String(color)) }} />

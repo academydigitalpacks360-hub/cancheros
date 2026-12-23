@@ -106,12 +106,27 @@ export default function DetalleCancha() {
               <Aviso tipo="info" texto="Esta cancha no abre ese día." />
             ) : (
               <>
-                <T v="pequeno" apagado style={{ marginBottom: 8 }}>{libres ? `${libres} horarios libres` : 'Todo ocupado este día'}</T>
+                <T v="pequeno" apagado style={{ marginBottom: 8 }}>{libres ? `${libres} horarios libres` : 'Todo ocupado este día'}{franjas.some((f) => f.partido) ? ' · ⚽ toca un partido abierto para apuntarte suelto' : ''}</T>
                 <View style={e.grilla}>
                   {franjas.map((f) => {
                     const disponible = f.estado === 'libre' || f.estado === 'relampago';
                     const sel = elegida?.inicio === f.inicio;
                     const flash = f.estado === 'relampago';
+                    if (f.partido) {
+                      const p = f.partido;
+                      return (
+                        <Pressable
+                          key={f.inicio}
+                          onPress={() => router.push({ pathname: '/partido/[id]', params: { id: p.id } })}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${hora(f.inicio)}, partido abierto, ${pesos(p.aporte)} por jugador, únete`}
+                          style={[e.franja, { borderColor: t.naranja, backgroundColor: t.avisoFondo }]}>
+                          <T v="fuerte" color={t.avisoTinta}>{hora(f.inicio)}</T>
+                          <T v="pequeno" color={t.avisoTinta} style={{ fontSize: 13 }}>⚽ Únete · {pesos(p.aporte)}</T>
+                          <T v="pequeno" color={t.avisoTinta} style={{ fontSize: 11 }}>{p.aceptados}/{p.cupos} apuntados</T>
+                        </Pressable>
+                      );
+                    }
                     return (
                       <Pressable
                         key={f.inicio}

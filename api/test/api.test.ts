@@ -631,9 +631,11 @@ describe('Convocatorias y estadísticas', () => {
     assert.equal(c.status, 201, JSON.stringify(c.body));
     assert.ok(c.body.notificados >= 1);
     assert.equal((await api('POST', `/dueno/canchas/${cancha}/convocatoria`, jugador.token, { inicio: a(21), cupos: 2, aporte: 0 })).status, 403);
-    // La hora ya no está libre para reservar.
+    // La hora ya no se puede reservar entera, pero la cancha invita a apuntarse suelto.
     const disp = await api('GET', `/canchas/${cancha}/disponibilidad?fecha=${manana}`);
-    assert.equal(disp.body.franjas.find((f: { inicio: string }) => new Date(f.inicio).getTime() === new Date(a(20)).getTime()).estado, 'ocupada');
+    const franja = disp.body.franjas.find((f: { inicio: string }) => new Date(f.inicio).getTime() === new Date(a(20)).getTime());
+    assert.equal(franja.estado, 'partido_abierto');
+    assert.deepEqual(franja.partido, { id: c.body.id, aporte: 9000, cupos: 2, aceptados: 0 });
 
     const id = c.body.id;
     assert.equal((await api('POST', `/convocatorias/${id}/unirme`, x1.token)).body.estado, 'aceptado');

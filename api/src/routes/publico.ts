@@ -124,10 +124,16 @@ export async function rutasPublicas(app: FastifyInstance) {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const q = z.object({ fecha: fecha.optional() }).parse(req.query);
     const { rows } = await pool.query(
-      `select d.inicio, d.fin, case when d.estado = 'en_pago' then 'ocupada' else d.estado end as estado,
-              d.precio_lista, d.descuento_pct, d.precio
+      `select d.inicio, d.fin,
+              case when cv.id is not null then 'partido_abierto' when d.estado = 'en_pago' then 'ocupada' else d.estado end as estado,
+              d.precio_lista, d.descuento_pct, d.precio,
+              case when cv.id is not null then jsonb_build_object('id', cv.id, 'aporte', cv.aporte, 'cupos', cv.cupos, 'aceptados',
+                (select count(*) from convocatoria_jugadores j where j.convocatoria_id = cv.id and j.estado = 'aceptado'))
+              end as partido
          from canchas ca join complejos co on co.id = ca.complejo_id and co.aprobado and co.activo
          cross join lateral disponibilidad(ca.id, coalesce($2::date, (now() at time zone co.zona_horaria)::date)) d
+         left join convocatorias cv on cv.reserva_id = d.reserva_id and cv.tipo = 'complejo' and cv.estado = 'abierta'
+                                    and d.inicio > now()
         where ca.id = $1`,
       [id, q.fecha ?? null],
     );

@@ -91,10 +91,12 @@ export interface CanchaDetalle {
 export interface Franja {
   inicio: string;
   fin: string;
-  estado: 'libre' | 'relampago' | 'ocupada' | 'pasada';
+  estado: 'libre' | 'relampago' | 'ocupada' | 'pasada' | 'partido_abierto';
   precio_lista: number;
   descuento_pct: number;
   precio: number;
+  /** Solo en un partido abierto del complejo: los jugadores se apuntan sueltos. */
+  partido: { id: string; aporte: number; cupos: number; aceptados: number } | null;
 }
 
 export type EstadoReserva = 'pendiente_pago' | 'confirmada' | 'cancelada' | 'expirada' | 'completada' | 'no_show';

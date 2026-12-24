@@ -195,9 +195,17 @@ export interface ConvocatoriaDetalle extends Convocatoria {
   soy_creador: boolean;
   /** Celular del capitán o del complejo, solo si ya estás dentro. */
   contacto: string | null;
+  /** Tu código de llegada (solo si te aceptaron). Se lo das a quien convocó al llegar. */
+  mi_codigo: string | null;
+  /** true = tu llegada quedó verificada; false = marcaron que no llegaste. */
+  mi_asistencia: boolean | null;
+  /** Si ahora se pueden recibir códigos de llegada (desde 1 h antes hasta 3 h después). */
+  recibir_llegadas: boolean;
   jugadores: (JugadorMini & {
     estado: 'pendiente' | 'aceptado';
+    /** true = llegó (código verificado), false = no llegó, null = sin verificar. */
     asistio: boolean | null;
+    llego_en: string | null;
     calificacion: number | null;
     telefono: string | null;
     estadisticas: Estadisticas;
@@ -208,6 +216,28 @@ export interface ConvocatoriaDetalle extends Convocatoria {
 export const urlApi = (ruta: string) => API_URL + ruta;
 
 // ------------------------------------------------------------------ modo dueño
+
+/** Comisión de Cancheros por un partido abierto. */
+export interface CobroPartido {
+  id: string;
+  asistentes: number;
+  aporte: number;
+  recaudado: number;
+  comision_pct: number;
+  valor: number;
+  estado: 'pendiente' | 'pagado' | 'exonerado';
+  referencia: string | null;
+  complejo: string;
+  cancha: string;
+  inicio: string;
+}
+
+export interface CobrosDueno {
+  pendientes: CobroPartido[];
+  historial: CobroPartido[];
+  total: number;
+  pagar_a: { nequi: string; titular: string };
+}
 
 export interface ComplejoDueno {
   id: string;

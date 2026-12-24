@@ -4,7 +4,7 @@ import { pool, tx } from '../db.js';
 import { AppError, noEncontrado, prohibido } from '../errores.js';
 import { autenticar } from '../services/auth.js';
 import { agregarFotoCancha, quitarFotoCancha } from '../services/imagenes.js';
-import { cerrarPorReserva, convocarComplejo } from '../services/convocatorias.js';
+import { cerrarPorReserva, cobrosDeDueno, convocarComplejo } from '../services/convocatorias.js';
 import { cancelarPorDueno, duenoDeCancha, lanzarRelampago, reservaManual } from '../services/reservas.js';
 
 const uuid = z.object({ id: z.string().uuid() });
@@ -290,6 +290,9 @@ export async function rutasDueno(app: FastifyInstance) {
     reply.code(201);
     return convocarComplejo(req.usuarioId, id, b);
   });
+
+  /** Comisiones de partidos abiertos: lo que debe el dueño y a dónde pagar. */
+  app.get('/dueno/cobros', async (req) => cobrosDeDueno(req.usuarioId));
 
   app.post('/dueno/canchas/:id/relampago', async (req, reply) => {
     const { id } = uuid.parse(req.params);

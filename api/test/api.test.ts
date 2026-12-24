@@ -674,7 +674,12 @@ describe('Convocatorias y estadísticas', () => {
       [pasada, capi.id],
     );
     await pool.query(`insert into convocatoria_jugadores (convocatoria_id, jugador_id, estado) values ($1, $2, 'aceptado')`, [rows[0].id, crack.id]);
-    const cal = await api('POST', `/convocatorias/${rows[0].id}/jugadores/${crack.id}/calificar`, capi.token, { asistio: true, estrellas: 5 });
+    // Sin código de llegada no cuenta, y el capitán no puede marcarlo "llegó" a mano.
+    assert.equal((await api('GET', '/me', crack.token)).body.estadisticas.partidos, 0);
+    assert.equal((await api('POST', `/convocatorias/${rows[0].id}/jugadores/${crack.id}/calificar`, capi.token, { asistio: true })).body.error, 'usa_codigo');
+    // (El capitán recibió su código ese día.)
+    await pool.query(`update convocatoria_jugadores set asistio = true, llego_en = now() where convocatoria_id = $1`, [rows[0].id]);
+    const cal = await api('POST', `/convocatorias/${rows[0].id}/jugadores/${crack.id}/calificar`, capi.token, { estrellas: 5 });
     assert.equal(cal.status, 200, JSON.stringify(cal.body));
 
     const s = (await api('GET', '/me', capi.token)).body.estadisticas;
@@ -685,9 +690,71 @@ describe('Convocatorias y estadísticas', () => {
     const c = (await api('GET', '/me', crack.token)).body.estadisticas;
     assert.deepEqual([c.partidos, c.fair_play], [1, 5]);
 
-    // Si el capitán marca que no llegó, deja de contar.
-    await api('POST', `/convocatorias/${rows[0].id}/jugadores/${crack.id}/calificar`, capi.token, { asistio: false });
-    const c2 = (await api('GET', '/me', crack.token)).body.estadisticas;
-    assert.deepEqual([c2.partidos, c2.asistencia_pct, c2.fair_play], [0, 0, null]);
+    // Quien entregó su código no se puede marcar como "no llegó".
+    assert.equal((await api('POST', `/convocatorias/${rows[0].id}/jugadores/${crack.id}/calificar`, capi.token, { asistio: false })).body.error, 'ya_llego');
+  });
+
+  test('código de llegada: el dueño recibe a cada jugador, se cobra la comisión y hasta pagar no abre otro partido', async () => {
+    const [x1, x2, x3] = await Promise.all(['Llega1', 'Llega2', 'Falta3'].map(nuevoUsuario));
+    const c = await api('POST', `/dueno/canchas/${cancha}/convocatoria`, dueno.token, { inicio: a(19), cupos: 3, aporte: 8000 });
+    assert.equal(c.status, 201, JSON.stringify(c.body));
+    const id = c.body.id;
+    for (const x of [x1, x2, x3]) assert.equal((await api('POST', `/convocatorias/${id}/unirme`, x.token)).body.estado, 'aceptado');
+    const codigos = await Promise.all([x1, x2, x3].map(async (x) => (await api('GET', `/convocatorias/${id}`, x.token)).body.mi_codigo as string));
+    for (const k of codigos) assert.match(k, /^\d{4}$/);
+    assert.equal(new Set(codigos).size, 3);
+    // El dueño nunca ve los códigos: se los tiene que dar cada jugador.
+    const vista = (await api('GET', `/convocatorias/${id}`, dueno.token)).body;
+    assert.equal(JSON.stringify(vista).includes(codigos[0]), false);
+    assert.equal(vista.recibir_llegadas, false);
+    assert.equal((await api('POST', `/convocatorias/${id}/llegada`, dueno.token, { codigo: codigos[0] })).body.error, 'aun_no');
+
+    // Empieza el partido.
+    await pool.query(`update reservas set horario = tstzrange(now() - interval '30 minutes', now() + interval '30 minutes') where id = $1`, [vista.reserva_id]);
+    assert.equal((await api('GET', `/convocatorias/${id}`, dueno.token)).body.recibir_llegadas, true);
+    assert.equal((await api('POST', `/convocatorias/${id}/llegada`, x1.token, { codigo: codigos[0] })).status, 403);
+    const otro = ['0000', '1111', '2222', '3333'].find((k) => !codigos.includes(k))!;
+    assert.equal((await api('POST', `/convocatorias/${id}/llegada`, dueno.token, { codigo: otro })).body.error, 'codigo_invalido');
+    const ok = await api('POST', `/convocatorias/${id}/llegada`, dueno.token, { codigo: codigos[0] });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.deepEqual([ok.body.jugador.nombre, ok.body.aporte, ok.body.ya_estaba], ['Llega1', 8000, false]);
+    assert.equal((await api('POST', `/convocatorias/${id}/llegada`, dueno.token, { codigo: codigos[0] })).body.ya_estaba, true);
+    assert.equal((await api('POST', `/convocatorias/${id}/llegada`, dueno.token, { codigo: codigos[1] })).status, 200);
+    assert.equal((await api('POST', `/convocatorias/${id}/jugadores/${x3.id}/calificar`, dueno.token, { asistio: false })).status, 200);
+    assert.equal(await avisos(x1, 'llegada_confirmada'), 1);
+    assert.equal((await api('GET', '/me', x1.token)).body.estadisticas.partidos, 1);
+    const f3 = (await api('GET', '/me', x3.token)).body.estadisticas;
+    assert.deepEqual([f3.partidos, f3.ausencias, f3.asistencia_pct], [0, 1, 0]);
+
+    // Mientras se pueden recibir códigos, aún no hay cobro.
+    await mantenimiento();
+    assert.equal((await api('GET', '/dueno/cobros', dueno.token)).body.pendientes.length, 0);
+    // Pasó el tiempo: comisión sobre los 2 que llegaron.
+    await pool.query(`update reservas set horario = tstzrange(now() - interval '5 hours', now() - interval '4 hours') where id = $1`, [vista.reserva_id]);
+    assert.equal((await api('POST', `/convocatorias/${id}/llegada`, dueno.token, { codigo: codigos[2] })).body.error, 'tarde');
+    await mantenimiento();
+    await mantenimiento(); // no se cobra dos veces
+    const pct = Number((await pool.query(`select comision_pct from complejos where id = $1`, [complejoId])).rows[0].comision_pct);
+    const cobros = (await api('GET', '/dueno/cobros', dueno.token)).body;
+    assert.equal(cobros.pendientes.length, 1);
+    assert.deepEqual([cobros.pendientes[0].asistentes, cobros.pendientes[0].recaudado, cobros.total], [2, 16000, Math.round(16000 * pct / 100)]);
+    assert.equal(await avisos(dueno, 'cobro_partido'), 1);
+
+    // Debe: no puede abrir otro partido abierto.
+    const bloqueado = await api('POST', `/dueno/canchas/${cancha}/convocatoria`, dueno.token, { inicio: a(21), cupos: 2, aporte: 5000 });
+    assert.equal(bloqueado.body.error, 'pago_pendiente', JSON.stringify(bloqueado.body));
+
+    // El admin confirma el pago por Nequi y se desbloquea.
+    const lista = (await api('GET', '/admin/cobros', admin.token)).body.cobros;
+    const cobro = lista.find((x: { id: string }) => x.id === cobros.pendientes[0].id);
+    assert.ok(cobro);
+    assert.equal((await api('GET', '/admin/cobros', dueno.token)).status, 403);
+    assert.equal((await api('POST', `/admin/cobros/${cobro.id}/pagado`, admin.token, {})).status, 400);
+    assert.equal((await api('POST', `/admin/cobros/${cobro.id}/pagado`, admin.token, { ref: 'Nequi M123' })).status, 200);
+    assert.equal((await api('POST', `/admin/cobros/${cobro.id}/pagado`, admin.token, { ref: 'otra vez' })).status, 409);
+    assert.equal((await api('GET', '/dueno/cobros', dueno.token)).body.historial[0].estado, 'pagado');
+    const libre = await api('POST', `/dueno/canchas/${cancha}/convocatoria`, dueno.token, { inicio: a(21), cupos: 2, aporte: 5000 });
+    assert.equal(libre.status, 201, JSON.stringify(libre.body));
+    await api('POST', `/convocatorias/${libre.body.id}/cerrar`, dueno.token);
   });
 });

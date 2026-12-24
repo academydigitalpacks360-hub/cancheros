@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api, mensajeDe, type CanchaAgenda, type Complejo, type FranjaAgenda, type Resumen } from './api';
+import { api, mensajeDe, type CanchaAgenda, type CobrosDueno, type Complejo, type FranjaAgenda, type Resumen } from './api';
 import { fechaISO, fechaLarga, hora, pesos, rango } from './formato';
 import { Aviso, Dialogo } from './ui';
 
@@ -12,6 +12,7 @@ export function Agenda({ complejo, avisar, irACanchas }: { complejo: Complejo; a
   const [resumen, setResumen] = useState<Resumen | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [abierta, setAbierta] = useState<{ cancha: CanchaAgenda; franja: FranjaAgenda } | null>(null);
+  const [cobros, setCobros] = useState<CobrosDueno | null>(null);
 
   const cargar = useCallback(async () => {
     try {
@@ -21,6 +22,7 @@ export function Agenda({ complejo, avisar, irACanchas }: { complejo: Complejo; a
       ]);
       setCanchas(a.canchas);
       setResumen(r);
+      api<CobrosDueno>('/dueno/cobros').then(setCobros).catch(() => {});
       setError(null);
     } catch (e) {
       setError(mensajeDe(e));
@@ -64,6 +66,14 @@ export function Agenda({ complejo, avisar, irACanchas }: { complejo: Complejo; a
         </div>
       </div>
 
+      {cobros && cobros.total > 0 && (
+        <div className="aviso info" role="status" style={{ display: 'block' }}>
+          <strong>💰 Pago pendiente: {pesos(cobros.total)}</strong> por {cobros.pendientes.length === 1 ? 'un partido abierto' : `${cobros.pendientes.length} partidos abiertos`}
+          {' '}(comisión sobre los jugadores que llegaron).{' '}
+          {cobros.pagar_a.nequi ? <>Paga por Nequi al <b>{cobros.pagar_a.nequi.replace(/^57/, '')}</b>{cobros.pagar_a.titular ? ` (${cobros.pagar_a.titular})` : ''} y envíanos el comprobante por WhatsApp.</> : 'Escríbenos por WhatsApp para pagar.'}
+          {' '}Mientras no confirmemos el pago no puedes abrir partidos abiertos.
+        </div>
+      )}
       {error && <Aviso texto={error} accion={{ titulo: 'Reintentar', fn: cargar }} />}
 
       {resumen && (

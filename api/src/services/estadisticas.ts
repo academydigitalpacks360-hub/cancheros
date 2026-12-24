@@ -13,7 +13,7 @@ const semana = (d: Date) => Math.floor((d.getTime() / 864e5 + 3) / 7);
 
 /**
  * Estadísticas de un jugador con Cancheros:
- * - partidos: los que reservó por la app y ya se jugaron, más aquellos a los que se unió por convocatoria y llegó.
+ * - partidos: los que reservó por la app y ya se jugaron, más los de convocatorias con llegada verificada (código).
  * - asistencia_pct: partidos / (partidos + ausencias). Ausencias = "no llegó" marcado por el complejo o el capitán.
  * - fair_play: promedio de 1 a 5 que le dan los capitanes que lo aceptaron.
  * - canchas: cuántas canchas distintas ha jugado. racha: semanas seguidas jugando (hasta esta semana o la anterior).
@@ -26,8 +26,8 @@ export async function estadisticasDe(usuarioId: string) {
        union all
        select r.cancha_id, upper(r.horario)
          from convocatoria_jugadores j join convocatorias cv on cv.id = j.convocatoria_id join reservas r on r.id = cv.reserva_id
-        where j.jugador_id = $1 and j.estado = 'aceptado' and coalesce(j.asistio, true)
-          and r.estado = 'completada' and r.jugador_id is distinct from $1
+        where j.jugador_id = $1 and j.estado = 'aceptado' and j.asistio
+          and r.estado in ('confirmada', 'completada') and r.jugador_id is distinct from $1
      )
      select (select count(*) from jugados) as partidos,
             (select count(distinct cancha_id) from jugados) as canchas,

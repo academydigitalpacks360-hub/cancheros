@@ -62,6 +62,7 @@ const TERMINOS = () => `
 <li>El dueño declara que tiene derecho a ofrecer las canchas que publica y que la información (dirección, ubicación, fotos, precios y horarios) es veraz y está al día.</li>
 <li>Los complejos se publican después de una revisión de Cancheros, que puede rechazar o retirar publicaciones.</li>
 <li>Por cada reserva pagada en la app, Cancheros cobra la <b>comisión</b> acordada con el complejo, que se ve en el panel. Las reservas que el dueño registra a mano (WhatsApp, teléfono) no pagan comisión.</li>
+<li>En los <b>partidos abiertos</b>, Cancheros cobra al dueño la misma comisión sobre lo que pagaron los jugadores cuya llegada se verificó con su código (aporte × jugadores verificados). El cobro se genera unas horas después del partido y se paga por el medio que indica la app (por ejemplo, Nequi). Mientras haya un cobro pendiente, el dueño no puede abrir nuevos partidos abiertos.</li>
 <li>El dueño debe respetar las reservas hechas por la app. Si cancela una, el jugador recibe la devolución completa.</li>
 <li>Las fotos que sube el dueño deben ser de sus propias canchas y no pueden mostrar a personas identificables sin su autorización. El dueño autoriza a Cancheros a mostrarlas en la plataforma.</li>
 <li>El dueño trata los datos de los jugadores que recibe (nombre, celular) solo para atender la reserva, conforme a la Ley 1581 de 2012.</li>
@@ -71,7 +72,8 @@ const TERMINOS = () => `
 <ul>
 <li>Quien tiene una reserva confirmada puede avisar que le faltan jugadores. Quien se postula queda en el partido cuando el capitán lo acepta. Los complejos pueden abrir "partidos abiertos" en horas libres, donde se entra al apuntarse.</li>
 <li>El aporte de cada jugador lo define quien convoca y se paga <b>por fuera de la app</b> (efectivo, Nequi u otro medio) directamente al capitán o al complejo. Cancheros no recibe ni garantiza esos pagos.</li>
-<li>Si te apuntas y no puedes ir, retírate a tiempo desde la app. Quien convoca puede marcar si llegaste y darte una calificación de fair play, que sale en tus estadísticas.</li>
+<li>Cuando quedas en un partido, la app te da un <b>código de llegada</b> de 4 números. Entrégaselo a quien convocó (el capitán o el complejo) cuando llegues y pagues tu aporte: así queda verificado que jugaste. No compartas tu código antes de llegar.</li>
+<li>Solo los partidos verificados suman a tus estadísticas y a tu nivel. Si te apuntas y no puedes ir, retírate a tiempo desde la app: quien convoca puede marcar que no llegaste, lo que baja tu porcentaje de asistencia. Quien convoca también puede darte una calificación de fair play.</li>
 </ul>
 
 <h2>7. Uso correcto</h2>

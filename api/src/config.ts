@@ -63,6 +63,11 @@ export const config = {
   radioRelampagoKm: 5,
   /** Radio en km para avisar de convocatorias (faltan jugadores / partido abierto). */
   radioConvocatoriaKm: 10,
+  /** A dónde paga el dueño la comisión de los partidos abiertos (lo confirma un administrador). */
+  cobro: {
+    nequi: (process.env.COBRO_NEQUI ?? '').replace(/\D/g, ''),
+    titular: process.env.COBRO_TITULAR ?? '',
+  },
   otpMinutos: 5,
   otpMaxIntentos: 5,
 };

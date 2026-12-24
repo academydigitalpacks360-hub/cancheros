@@ -1,3 +1,4 @@
+import { generarCobros } from './convocatorias.js';
 import { config } from '../config.js';
 import { pool, tx, type Cliente } from '../db.js';
 import { AppError, esCruce, horarioOcupado, noEncontrado, prohibido } from '../errores.js';
@@ -428,5 +429,6 @@ export async function mantenimiento() {
   const completadas = await pool.query(
     `update reservas set estado = 'completada' where estado = 'confirmada' and upper(horario) <= now()`,
   );
-  return { vencidos, completadas: completadas.rowCount ?? 0 };
+  const cobros = await generarCobros();
+  return { vencidos, completadas: completadas.rowCount ?? 0, cobros };
 }

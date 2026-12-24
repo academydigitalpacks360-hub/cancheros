@@ -1,6 +1,6 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Avatar } from '@/components/Convocatoria';
 import { Cromo, POSICIONES } from '@/components/Cromo';
 import { EstadisticasMini } from '@/components/Estadisticas';
@@ -127,13 +127,21 @@ export default function Partido() {
             ocupado={ocupado}
             lugar={lugar}
             decidir={(j, aceptar) => hacer(`/convocatorias/${c.id}/jugadores/${j.id}`, { accion: aceptar ? 'aceptar' : 'rechazar' }, aceptar ? `Aceptaste a ${j.nombre}. Le avisamos.` : undefined)}
-            calificar={(j, asistio, estrellas) => hacer(`/convocatorias/${c.id}/jugadores/${j.id}/calificar`, { asistio, ...(estrellas ? { estrellas } : {}) })}
+            calificar={(j, body) => hacer(`/convocatorias/${c.id}/jugadores/${j.id}/calificar`, body)}
+            recibir={async (codigo) => {
+              const r = await api<{ jugador: { nombre: string }; aporte: number; ya_estaba: boolean }>(`/convocatorias/${c.id}/llegada`, { method: 'POST', body: { codigo } });
+              await cargar();
+              return r.ya_estaba
+                ? `${r.jugador.nombre} ya estaba recibido.`
+                : `✓ ${r.jugador.nombre} llegó.${r.aporte ? ` Cóbrale ${pesos(r.aporte)}.` : ''}`;
+            }}
           />
         ) : (
           <View style={{ gap: 10, marginTop: 8 }}>
             {c.mi_estado === 'aceptado' ? (
               <>
                 <Aviso tipo="info" texto={`¡Estás dentro! Llega 10 minutos antes${c.aporte ? ` y lleva tu aporte de ${pesos(c.aporte)}` : ''}.`} />
+                <CodigoLlegada c={c} />
                 {c.contacto && (
                   <Boton
                     titulo={deComplejo ? 'Escribirle al complejo' : 'Escribirle al capitán'}
@@ -191,7 +199,77 @@ function Barra({ volver }: { volver: () => void }) {
   );
 }
 
-function VistaCreador({ c, pendientes, aceptados, empezo, ocupado, lugar, decidir, calificar }: {
+/** El código del jugador, para entregarlo al llegar. */
+function CodigoLlegada({ c }: { c: ConvocatoriaDetalle }) {
+  const t = useTema();
+  const quien = c.tipo === 'complejo' ? 'al complejo' : 'al capitán';
+  if (c.mi_asistencia === true) {
+    return (
+      <View style={[e.codigo, { backgroundColor: t.verde }]}>
+        <T v="subtitulo" color={t.blanco}>✓ Llegada confirmada</T>
+        <T v="pequeno" color={t.blanco} style={{ textAlign: 'center' }}>Este partido ya cuenta en tu cromo y en tu nivel.</T>
+      </View>
+    );
+  }
+  if (c.mi_asistencia === false) {
+    return <Aviso texto={`Marcaron que no llegaste a este partido. Si sí fuiste, escríbele ${quien}.`} />;
+  }
+  if (!c.mi_codigo) return null;
+  return (
+    <View style={[e.codigo, { backgroundColor: t.tarjeta, borderColor: t.naranja }]} accessibilityLabel={`Tu código de llegada es ${c.mi_codigo.split('').join(' ')}`}>
+      <T v="etiqueta" apagado>TU CÓDIGO DE LLEGADA</T>
+      <T v="titulo" style={{ fontSize: 48, lineHeight: 54, letterSpacing: 10 }}>{c.mi_codigo}</T>
+      <T v="pequeno" apagado style={{ textAlign: 'center' }}>
+        Dáselo {quien} cuando llegues{c.aporte ? ` y pagues tus ${pesos(c.aporte)}` : ''}. Así queda verificado que jugaste y subes de nivel. No lo compartas antes.
+      </T>
+    </View>
+  );
+}
+
+/** Caja para que quien convocó escriba el código de cada jugador que llega. */
+function RecibirLlegadas({ c, recibir, llegaron, total }: { c: ConvocatoriaDetalle; recibir: (codigo: string) => Promise<string>; llegaron: number; total: number }) {
+  const t = useTema();
+  const [codigo, setCodigo] = useState('');
+  const [resultado, setResultado] = useState<{ ok: boolean; texto: string } | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  async function enviar() {
+    setEnviando(true);
+    try {
+      setResultado({ ok: true, texto: await recibir(codigo) });
+      setCodigo('');
+    } catch (err) {
+      setResultado({ ok: false, texto: mensajeDe(err) });
+    } finally {
+      setEnviando(false);
+    }
+  }
+  return (
+    <View style={[e.recibir, { backgroundColor: t.tarjeta, borderColor: t.verde }]}>
+      <T v="subtitulo">Recibir jugadores</T>
+      <T v="pequeno" apagado>
+        Pídele a cada jugador su código de llegada (lo tiene en su app) cuando te pague{c.aporte ? ` sus ${pesos(c.aporte)}` : ''}. Solo así le cuenta el partido{c.tipo === 'complejo' ? ' y entra en la comisión' : ''}.
+      </T>
+      <View style={e.filaCodigo}>
+        <TextInput
+          value={codigo}
+          onChangeText={(v) => { setCodigo(v.replace(/\D/g, '').slice(0, 4)); setResultado(null); }}
+          keyboardType="number-pad"
+          maxLength={4}
+          placeholder="0000"
+          placeholderTextColor={t.apagado}
+          accessibilityLabel="Código de llegada del jugador"
+          onSubmitEditing={() => codigo.length === 4 && enviar()}
+          style={[e.inputCodigo, { borderColor: t.linea, color: t.tinta, backgroundColor: t.fondo }]}
+        />
+        <Boton titulo="Confirmar llegada" deshabilitado={codigo.length !== 4} cargando={enviando} onPress={enviar} style={{ flex: 1 }} />
+      </View>
+      {resultado && <Aviso tipo={resultado.ok ? 'info' : undefined} texto={resultado.texto} />}
+      <T v="fuerte" color={t.verde}>Llegaron {llegaron} de {total}</T>
+    </View>
+  );
+}
+
+function VistaCreador({ c, pendientes, aceptados, empezo, ocupado, lugar, decidir, calificar, recibir }: {
   c: ConvocatoriaDetalle;
   pendientes: Jugador[];
   aceptados: Jugador[];
@@ -199,12 +277,17 @@ function VistaCreador({ c, pendientes, aceptados, empezo, ocupado, lugar, decidi
   ocupado: boolean;
   lugar: string;
   decidir: (j: Jugador, aceptar: boolean) => void;
-  calificar: (j: Jugador, asistio: boolean, estrellas?: number) => void;
+  calificar: (j: Jugador, body: { asistio?: boolean | null; estrellas?: number }) => void;
+  recibir: (codigo: string) => Promise<string>;
 }) {
   const t = useTema();
   const deComplejo = c.tipo === 'complejo';
+  const verEstado = empezo || c.recibir_llegadas;
   return (
     <>
+      {c.recibir_llegadas && aceptados.length > 0 && (
+        <RecibirLlegadas c={c} recibir={recibir} llegaron={aceptados.filter((j) => j.asistio === true).length} total={aceptados.length} />
+      )}
       {!deComplejo && (
         <>
           <T v="subtitulo" style={e.seccion}>Quieren jugar ({pendientes.length})</T>
@@ -246,21 +329,34 @@ function VistaCreador({ c, pendientes, aceptados, empezo, ocupado, lugar, decidi
               </Pressable>
             )}
           </View>
-          {empezo && (
+          {verEstado && (
             <View style={{ marginTop: 8, gap: 6 }}>
               <View style={e.filaCalif}>
-                <T v="pequeno">¿Llegó?</T>
-                {[true, false].map((x) => (
-                  <Pressable key={String(x)} onPress={() => calificar(j, x, x ? (j.calificacion ?? undefined) : undefined)} style={[e.opcion, { backgroundColor: (j.asistio ?? true) === x ? t.verde : t.suave }]} accessibilityRole="radio" accessibilityState={{ checked: (j.asistio ?? true) === x }}>
-                    <T v="pequeno" color={(j.asistio ?? true) === x ? t.blanco : t.tinta}>{x ? 'Sí' : 'No llegó'}</T>
-                  </Pressable>
-                ))}
+                {j.asistio === true ? (
+                  <View style={[e.opcion, { backgroundColor: t.verde }]}><T v="pequeno" color={t.blanco}>✓ Llegó</T></View>
+                ) : j.asistio === false ? (
+                  <>
+                    <View style={[e.opcion, { backgroundColor: t.errorFondo }]}><T v="pequeno" color={t.errorTinta}>No llegó</T></View>
+                    <Pressable onPress={() => calificar(j, { asistio: null })} hitSlop={6} accessibilityRole="button">
+                      <T v="pequeno" color={t.verde}>Deshacer</T>
+                    </Pressable>
+                  </>
+                ) : (
+                  <>
+                    <View style={[e.opcion, { backgroundColor: t.suave }]}><T v="pequeno">Esperando su código</T></View>
+                    {empezo && (
+                      <Pressable onPress={() => calificar(j, { asistio: false })} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Marcar que ${j.nombre} no llegó`}>
+                        <T v="pequeno" color={t.errorTinta}>No llegó</T>
+                      </Pressable>
+                    )}
+                  </>
+                )}
               </View>
-              {!deComplejo && j.asistio !== false && (
+              {!deComplejo && j.asistio === true && (
                 <View style={e.filaCalif}>
                   <T v="pequeno">Fair play</T>
                   {[1, 2, 3, 4, 5].map((n) => (
-                    <Pressable key={n} onPress={() => calificar(j, true, n)} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${n} estrellas`}>
+                    <Pressable key={n} onPress={() => calificar(j, { estrellas: n })} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${n} estrellas`}>
                       <T v="subtitulo" color={(j.calificacion ?? 0) >= n ? '#e6a700' : t.linea}>★</T>
                     </Pressable>
                   ))}
@@ -270,7 +366,7 @@ function VistaCreador({ c, pendientes, aceptados, empezo, ocupado, lugar, decidi
           )}
         </View>
       ))}
-      {empezo && aceptados.length > 0 && <T v="pequeno" apagado style={{ marginTop: 8 }}>Lo que marques cuenta en las estadísticas de cada jugador.</T>}
+      {empezo && aceptados.length > 0 && <T v="pequeno" apagado style={{ marginTop: 8 }}>Solo cuenta como jugado quien te dio su código. Marca "No llegó" a quien faltó: baja su asistencia.</T>}
     </>
   );
 }
@@ -289,4 +385,8 @@ const e = StyleSheet.create({
   wa: { backgroundColor: '#1f9e4f', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
   filaCalif: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 54 },
   opcion: { borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5 },
+  codigo: { borderRadius: 16, borderWidth: 2, borderColor: 'transparent', padding: 16, alignItems: 'center', gap: 4 },
+  recibir: { borderRadius: 16, borderWidth: 2, padding: 14, gap: 10, marginTop: 16 },
+  filaCodigo: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+  inputCodigo: { width: 110, height: 52, borderRadius: 12, borderWidth: 1.5, fontSize: 26, fontWeight: '700', textAlign: 'center', letterSpacing: 6 },
 });

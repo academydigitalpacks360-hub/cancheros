@@ -5,7 +5,7 @@ import { AppError, noEncontrado } from '../errores.js';
 import { autenticar } from '../services/auth.js';
 import { metodosEnApp } from '../services/pasarelas/index.js';
 import { guardarFoto, numeroCamiseta, posicion, quitarFoto, verPerfil } from '../services/perfil.js';
-import { calificar, cerrar, cerrarPorReserva, convocarEquipo, convocatoriasCerca, decidir, misConvocatorias, retirarme, unirme, verConvocatoria } from '../services/convocatorias.js';
+import { calificar, cerrar, recibirLlegada, cerrarPorReserva, convocarEquipo, convocatoriasCerca, decidir, misConvocatorias, retirarme, unirme, verConvocatoria } from '../services/convocatorias.js';
 import { estadisticasDe } from '../services/estadisticas.js';
 import { COLUMNAS_RESERVA, apartar, cancelarPorJugador, pagar, soltar, verReserva } from '../services/reservas.js';
 
@@ -154,8 +154,15 @@ export async function rutasJugador(app: FastifyInstance) {
 
   app.post('/convocatorias/:id/jugadores/:jugador/calificar', async (req) => {
     const p = jugadorEn.parse(req.params);
-    const b = z.object({ asistio: z.boolean(), estrellas: z.number().int().min(1).max(5).optional() }).parse(req.body);
+    const b = z.object({ asistio: z.boolean().nullable().optional(), estrellas: z.number().int().min(1).max(5).optional() }).parse(req.body);
     return calificar(req.usuarioId, p.id, p.jugador, b);
+  });
+
+  /** Quien convocó escribe el código de llegada del jugador al recibirlo. */
+  app.post('/convocatorias/:id/llegada', async (req) => {
+    const { id } = uuid.parse(req.params);
+    const { codigo } = z.object({ codigo: z.string().trim().regex(/^\d{4}$/, 'El código tiene 4 números.') }).parse(req.body);
+    return recibirLlegada(req.usuarioId, id, codigo);
   });
 
   app.post('/reservas/:id/resena', async (req, reply) => {

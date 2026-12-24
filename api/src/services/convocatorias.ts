@@ -9,7 +9,15 @@ import { cancelarPorDueno, duenoDeCancha, reservaManual } from './reservas.js';
  * - equipo: el capitán (quien reservó) avisa que le faltan jugadores; él acepta a quien se postula.
  * - complejo: el dueño abre un "partido abierto" en una hora libre; los jugadores entran directo.
  * El aporte de cada jugador se paga por fuera de la app (efectivo o Nequi).
+ *
+ * Llegada: cada jugador aceptado tiene un código de 4 números. Quien convocó lo escribe al
+ * recibirlo (y cobrarle); así queda verificado que jugó. En los partidos abiertos, Cancheros
+ * cobra al dueño una comisión sobre lo que pagaron los jugadores verificados.
  */
+
+/** Desde cuándo y hasta cuándo se pueden recibir códigos de llegada. */
+export const LLEGADA_DESDE_MIN = 60;
+export const LLEGADA_HASTA_H = 3;
 
 type Tipo = 'equipo' | 'complejo';
 
@@ -77,6 +85,11 @@ export async function convocarEquipo(usuarioId: string, reservaId: string, d: { 
 /** El dueño abre un partido abierto en una hora libre para llenar la cancha. */
 export async function convocarComplejo(usuarioId: string, canchaId: string, d: { inicio: string; cupos: number; aporte: number; mensaje?: string }) {
   await duenoDeCancha(pool, usuarioId, canchaId);
+  const deuda = await deudaDeDueno(usuarioId);
+  if (deuda.cobros > 0) {
+    throw new AppError(409, 'pago_pendiente',
+      `Tienes un pago pendiente de $${deuda.total.toLocaleString('es-CO')} por ${deuda.cobros === 1 ? 'un partido abierto' : `${deuda.cobros} partidos abiertos`}. Cuando confirmemos tu pago, puedes abrir otro.`);
+  }
   const reserva = await reservaManual(usuarioId, canchaId, { inicio: d.inicio, nombre_contacto: 'Partido abierto (Cancheros)', tipo: 'manual' });
   try {
     return await tx(async (c) => {
@@ -161,12 +174,18 @@ export async function misConvocatorias(usuarioId: string) {
 export async function verConvocatoria(usuarioId: string, id: string) {
   const { rows } = await pool.query(
     `select ${COLUMNAS}, u.telefono as creador_telefono, co.telefono as complejo_telefono, co.dueno_id,
-            (select j.estado from convocatoria_jugadores j where j.convocatoria_id = cv.id and j.jugador_id = $2) as mi_estado
-       ${DESDE} where cv.id = $1`,
+            yo.estado as mi_estado, case when yo.estado = 'aceptado' then yo.codigo end as mi_codigo,
+            yo.asistio as mi_asistencia
+       ${DESDE}
+       left join convocatoria_jugadores yo on yo.convocatoria_id = cv.id and yo.jugador_id = $2
+      where cv.id = $1`,
     [id, usuarioId],
   );
   const cv = rows[0];
   if (!cv) throw noEncontrado('La convocatoria');
+  const ahora = Date.now();
+  cv.recibir_llegadas = ahora >= new Date(cv.inicio).getTime() - LLEGADA_DESDE_MIN * 60_000
+    && ahora <= new Date(cv.fin).getTime() + LLEGADA_HASTA_H * 3_600_000;
   const soyCreador = cv.creador_id === usuarioId;
   const dentro = soyCreador || cv.mi_estado === 'aceptado';
 
@@ -178,7 +197,7 @@ export async function verConvocatoria(usuarioId: string, id: string) {
   delete base.dueno_id;
 
   const jugadores = await pool.query(
-    `select j.estado, j.asistio, j.calificacion, u.id, u.nombre, u.numero_camiseta, u.posicion,
+    `select j.estado, j.asistio, j.calificacion, j.llego_en, u.id, u.nombre, u.numero_camiseta, u.posicion,
             case when u.foto_version > 0 then '/usuarios/' || u.id || '/foto?v=' || u.foto_version end as foto_url,
             case when $2 and j.estado = 'aceptado' then u.telefono end as telefono
        from convocatoria_jugadores j join usuarios u on u.id = j.jugador_id
@@ -205,6 +224,15 @@ async function bloquear(c: Cliente, id: string) {
   return rows[0];
 }
 
+/** Un código de 4 números que no tenga otro jugador del mismo partido (la convocatoria ya está bloqueada). */
+async function nuevoCodigo(c: Cliente, id: string) {
+  const usados = new Set((await c.query(`select codigo from convocatoria_jugadores where convocatoria_id = $1 and codigo is not null`, [id])).rows.map((r) => r.codigo));
+  for (;;) {
+    const codigo = String(Math.floor(Math.random() * 10000)).padStart(4, '0');
+    if (!usados.has(codigo)) return codigo;
+  }
+}
+
 const contarAceptados = async (c: Cliente, id: string) =>
   (await c.query(`select count(*) as n from convocatoria_jugadores where convocatoria_id = $1 and estado = 'aceptado'`, [id])).rows[0].n as number;
 
@@ -226,9 +254,10 @@ export async function unirme(usuarioId: string, id: string) {
     const directo = cv.tipo === 'complejo';
     const estado = directo ? 'aceptado' : 'pendiente';
     await c.query(
-      `insert into convocatoria_jugadores (convocatoria_id, jugador_id, estado) values ($1, $2, $3)
-       on conflict (convocatoria_id, jugador_id) do update set estado = excluded.estado, actualizado_en = now()`,
-      [id, usuarioId, estado],
+      `insert into convocatoria_jugadores (convocatoria_id, jugador_id, estado, codigo) values ($1, $2, $3, $4)
+       on conflict (convocatoria_id, jugador_id) do update
+         set estado = excluded.estado, codigo = coalesce(convocatoria_jugadores.codigo, excluded.codigo), actualizado_en = now()`,
+      [id, usuarioId, estado, await nuevoCodigo(c, id)],
     );
     const nombre = await nombreDe(c, usuarioId);
     if (directo) {
@@ -313,18 +342,141 @@ export async function cerrarPorReserva(reservaId: string) {
   for (const cv of rows) await avisarCierre(pool, cv.id, cv.nombre);
 }
 
-/** Después del partido, quien convocó marca si el jugador llegó y le da fair play (1 a 5). */
-export async function calificar(usuarioId: string, id: string, jugadorId: string, d: { asistio: boolean; estrellas?: number }) {
+/**
+ * Quien convocó recibe a un jugador con su código de llegada (al cobrarle su aporte).
+ * Esto verifica que jugó: le suma el partido y cuenta para la comisión del partido abierto.
+ */
+export async function recibirLlegada(usuarioId: string, id: string, codigo: string) {
   return tx(async (c) => {
     const cv = await bloquear(c, id);
     if (cv.creador_id !== usuarioId) throw prohibido();
-    if (new Date(cv.inicio) > new Date()) throw new AppError(409, 'aun_no', 'Puedes calificar cuando empiece el partido.');
-    const r = await c.query(
-      `update convocatoria_jugadores set asistio = $3, calificacion = $4, actualizado_en = now()
-        where convocatoria_id = $1 and jugador_id = $2 and estado = 'aceptado' returning 1`,
-      [id, jugadorId, d.asistio, d.asistio ? (d.estrellas ?? null) : null],
+    const ahora = Date.now();
+    if (ahora < new Date(cv.inicio).getTime() - LLEGADA_DESDE_MIN * 60_000) {
+      throw new AppError(409, 'aun_no', `Puedes recibir códigos desde ${LLEGADA_DESDE_MIN} minutos antes del partido.`);
+    }
+    if (ahora > new Date(cv.fin).getTime() + LLEGADA_HASTA_H * 3_600_000) {
+      throw new AppError(409, 'tarde', 'Ya pasó el tiempo para recibir códigos de este partido.');
+    }
+    const { rows } = await c.query(
+      `select j.jugador_id, j.asistio, u.nombre from convocatoria_jugadores j join usuarios u on u.id = j.jugador_id
+        where j.convocatoria_id = $1 and j.codigo = $2 and j.estado = 'aceptado'`,
+      [id, codigo],
     );
-    if (!r.rowCount) throw noEncontrado('El jugador');
+    const j = rows[0];
+    if (!j) throw new AppError(404, 'codigo_invalido', 'Ese código no es de ningún jugador de este partido. Revísalo con el jugador.');
+    if (j.asistio !== true) {
+      await c.query(
+        `update convocatoria_jugadores set asistio = true, llego_en = now(), actualizado_en = now()
+          where convocatoria_id = $1 and jugador_id = $2`,
+        [id, j.jugador_id],
+      );
+      await avisar(c, j.jugador_id, 'llegada_confirmada', '✓ Llegada confirmada', `¡Buen partido en ${cv.complejo}! Este partido ya cuenta en tu cromo.`, id);
+    }
+    return { jugador: { id: j.jugador_id as string, nombre: (j.nombre as string) || 'Jugador' }, aporte: cv.aporte as number, ya_estaba: j.asistio === true };
+  });
+}
+
+/**
+ * Después de empezar, quien convocó marca a quien no llegó (o lo deshace) y da fair play (1 a 5)
+ * a quien llegó. "Llegó" solo se marca con el código del jugador.
+ */
+export async function calificar(usuarioId: string, id: string, jugadorId: string, d: { asistio?: boolean | null; estrellas?: number }) {
+  return tx(async (c) => {
+    const cv = await bloquear(c, id);
+    if (cv.creador_id !== usuarioId) throw prohibido();
+    if (new Date(cv.inicio) > new Date()) throw new AppError(409, 'aun_no', 'Puedes marcar esto cuando empiece el partido.');
+    const { rows } = await c.query(
+      `select asistio from convocatoria_jugadores where convocatoria_id = $1 and jugador_id = $2 and estado = 'aceptado'`,
+      [id, jugadorId],
+    );
+    if (!rows[0]) throw noEncontrado('El jugador');
+    const llego = rows[0].asistio === true;
+    if (d.asistio === true && !llego) throw new AppError(409, 'usa_codigo', 'Para confirmar que llegó, escribe el código que el jugador tiene en su app.');
+    if (d.estrellas !== undefined && !llego) throw new AppError(409, 'sin_llegada', 'Solo puedes calificar a quien llegó.');
+    if (d.asistio === false || d.asistio === null) {
+      if (llego) throw new AppError(409, 'ya_llego', 'Este jugador ya entregó su código de llegada.');
+      await c.query(
+        `update convocatoria_jugadores set asistio = $3, calificacion = null, actualizado_en = now() where convocatoria_id = $1 and jugador_id = $2`,
+        [id, jugadorId, d.asistio],
+      );
+    }
+    if (d.estrellas !== undefined) {
+      await c.query(
+        `update convocatoria_jugadores set calificacion = $3, actualizado_en = now() where convocatoria_id = $1 and jugador_id = $2`,
+        [id, jugadorId, d.estrellas],
+      );
+    }
     return { ok: true };
   });
+}
+
+/** Lo que el dueño debe por partidos abiertos (en todos sus complejos). */
+export async function deudaDeDueno(usuarioId: string) {
+  const { rows } = await pool.query(
+    `select count(*) as cobros, coalesce(sum(cp.valor), 0)::int as total
+       from cobros_partido cp join complejos co on co.id = cp.complejo_id
+      where co.dueno_id = $1 and cp.estado = 'pendiente'`,
+    [usuarioId],
+  );
+  return rows[0] as { cobros: number; total: number };
+}
+
+/** Cobros del dueño: los pendientes y los últimos pagados, y a dónde pagar. */
+export async function cobrosDeDueno(usuarioId: string) {
+  const { rows } = await pool.query(
+    `select cp.id, cp.asistentes, cp.aporte, cp.recaudado, cp.comision_pct, cp.valor, cp.estado, cp.referencia,
+            cp.creado_en, cp.pagado_en, co.nombre as complejo, ca.nombre as cancha, lower(r.horario) as inicio
+       from cobros_partido cp
+       join convocatorias cv on cv.id = cp.convocatoria_id
+       join reservas r on r.id = cv.reserva_id
+       join canchas ca on ca.id = r.cancha_id
+       join complejos co on co.id = cp.complejo_id
+      where co.dueno_id = $1
+      order by cp.estado = 'pendiente' desc, cp.creado_en desc
+      limit 30`,
+    [usuarioId],
+  );
+  const pendientes = rows.filter((r) => r.estado === 'pendiente');
+  return {
+    pendientes,
+    historial: rows.filter((r) => r.estado !== 'pendiente'),
+    total: pendientes.reduce((a, r) => a + r.valor, 0),
+    pagar_a: { nequi: config.cobro.nequi, titular: config.cobro.titular },
+  };
+}
+
+/**
+ * Cuando pasa el tiempo para recibir códigos de un partido abierto, se calcula la comisión
+ * sobre los jugadores verificados y se le avisa al dueño. Corre con el mantenimiento.
+ */
+export async function generarCobros() {
+  const { rows } = await pool.query(
+    `with nuevos as (
+       insert into cobros_partido (convocatoria_id, complejo_id, asistentes, aporte, recaudado, comision_pct, valor, estado)
+       select cv.id, co.id, n.asistentes, cv.aporte, n.asistentes * cv.aporte, co.comision_pct, v.valor,
+              case when v.valor = 0 then 'exonerado' else 'pendiente' end
+         from convocatorias cv
+         join reservas r on r.id = cv.reserva_id
+         join canchas ca on ca.id = r.cancha_id
+         join complejos co on co.id = ca.complejo_id
+         cross join lateral (
+           select count(*) filter (where j.asistio)::int as asistentes
+             from convocatoria_jugadores j where j.convocatoria_id = cv.id and j.estado = 'aceptado') n
+         cross join lateral (select round(n.asistentes * cv.aporte * co.comision_pct / 100)::int as valor) v
+        where cv.tipo = 'complejo' and cv.estado <> 'cerrada' and r.estado in ('confirmada', 'completada')
+          and upper(r.horario) + make_interval(hours => $1) <= now()
+       on conflict (convocatoria_id) do nothing
+       returning id, convocatoria_id, complejo_id, asistentes, valor, estado)
+     select n.*, co.dueno_id from nuevos n join complejos co on co.id = n.complejo_id`,
+    [LLEGADA_HASTA_H],
+  );
+  for (const r of rows) {
+    if (r.estado !== 'pendiente') continue;
+    await pool.query(
+      `insert into notificaciones (usuario_id, tipo, titulo, cuerpo, datos) values ($1, 'cobro_partido', $2, $3, $4)`,
+      [r.dueno_id, `💰 Comisión de tu partido abierto: $${r.valor.toLocaleString('es-CO')}`,
+       `Llegaron ${r.asistentes} jugadores. Págala por Nequi para seguir abriendo partidos.`, { url: '/agenda' }],
+    );
+  }
+  return rows.length;
 }

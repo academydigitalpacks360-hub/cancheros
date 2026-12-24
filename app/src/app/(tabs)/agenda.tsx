@@ -5,7 +5,8 @@ import { AccionesFranja } from '@/components/dueno/AccionesFranja';
 import { NuevaCancha, NuevoComplejo } from '@/components/dueno/Alta';
 import { FotosCancha } from '@/components/dueno/FotosCancha';
 import { Aviso, Cargando, Chip, Pantalla, T } from '@/components/ui';
-import { api, mensajeDe, type CanchaAgenda, type ComplejoDueno, type FranjaAgenda, type ResumenDia } from '@/lib/api';
+import { api, mensajeDe, type CanchaAgenda, type CobrosDueno, type ComplejoDueno, type FranjaAgenda, type ResumenDia } from '@/lib/api';
+import { abrirSoporte, useConfigApp } from '@/lib/ayuda';
 import { fechaLocal, hora, nombreDia, pesos, tipoLargo } from '@/lib/formato';
 import { preferencia } from '@/lib/preferencias';
 import { useTema, type Tema } from '@/lib/tema';
@@ -65,6 +66,35 @@ export default function Agenda() {
   );
 }
 
+/** Comisión de partidos abiertos por pagar: cómo pagarla y qué queda bloqueado mientras tanto. */
+function PagoPendiente({ cobros }: { cobros: CobrosDueno }) {
+  const t = useTema();
+  const config = useConfigApp();
+  const { nequi, titular } = cobros.pagar_a;
+  const nequiBonito = nequi.replace(/^57/, '').replace(/(\d{3})(\d{3})(\d+)/, '$1 $2 $3');
+  return (
+    <View style={[e.pago, { backgroundColor: t.avisoFondo, borderColor: t.naranja }]} accessibilityRole="summary">
+      <T v="subtitulo" color={t.avisoTinta}>💰 Pago pendiente: {pesos(cobros.total)}</T>
+      {cobros.pendientes.map((c) => (
+        <T key={c.id} v="pequeno" color={t.avisoTinta}>
+          • Partido abierto {nombreDia(new Date(c.inicio)).toLowerCase()} {hora(c.inicio)} ({c.cancha}): llegaron {c.asistentes} × {pesos(c.aporte)} = {pesos(c.recaudado)} · comisión {Number(c.comision_pct)} % = {pesos(c.valor)}
+        </T>
+      ))}
+      <T v="pequeno" color={t.avisoTinta} style={{ marginTop: 6 }}>
+        {nequi ? `Paga por Nequi al ${nequiBonito}${titular ? ` (${titular})` : ''} y envíanos el comprobante.` : 'Escríbenos por WhatsApp para pagar.'} Mientras no confirmemos el pago no puedes abrir partidos abiertos.
+      </T>
+      {config && (
+        <Pressable
+          onPress={() => abrirSoporte(config, `Envío el comprobante del pago de ${pesos(cobros.total)} por partidos abiertos.`)}
+          style={e.botonWa}
+          accessibilityRole="button">
+          <T v="etiqueta" color="#fff">Enviar comprobante por WhatsApp</T>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
 function AgendaComplejo({ complejo, otros, elegir, recargarComplejos }: {
   complejo: ComplejoDueno;
   otros: ComplejoDueno[];
@@ -81,6 +111,7 @@ function AgendaComplejo({ complejo, otros, elegir, recargarComplejos }: {
   const [abierta, setAbierta] = useState<FranjaAgenda | null>(null);
   const [refrescando, setRefrescando] = useState(false);
   const [agregando, setAgregando] = useState(false);
+  const [cobros, setCobros] = useState<CobrosDueno | null>(null);
   const enFoco = useRef(false);
 
   const cargar = useCallback(async () => {
@@ -91,6 +122,7 @@ function AgendaComplejo({ complejo, otros, elegir, recargarComplejos }: {
       ]);
       setCanchas(a.canchas);
       setResumen(r);
+      api<CobrosDueno>('/dueno/cobros').then(setCobros).catch(() => {});
       setCanchaId((id) => (a.canchas.some((c) => c.id === id) ? id : (a.canchas[0]?.id ?? null)));
       setError(null);
     } catch (e) {
@@ -156,6 +188,7 @@ function AgendaComplejo({ complejo, otros, elegir, recargarComplejos }: {
             </Pressable>
           </View>
 
+          {cobros && cobros.total > 0 && <PagoPendiente cobros={cobros} />}
           {aviso && <Aviso tipo="info" texto={aviso} />}
           {error && <Aviso texto={error} accion={{ titulo: 'Reintentar', onPress: cargar }} />}
 
@@ -209,6 +242,8 @@ function AgendaComplejo({ complejo, otros, elegir, recargarComplejos }: {
           franja={abierta}
           cerrar={() => setAbierta(null)}
           listo={(m) => { setAbierta(null); setAviso(m); void cargar(); }}
+          deuda={cobros?.total ?? 0}
+          comisionPct={Number(complejo.comision_pct)}
         />
       )}
     </Pantalla>
@@ -260,6 +295,8 @@ function FilaFranja({ t, f, onPress }: { t: Tema; f: FranjaAgenda; onPress: () =
 }
 
 const e = StyleSheet.create({
+  pago: { borderRadius: 16, borderWidth: 2, padding: 14, gap: 4, marginBottom: 12 },
+  botonWa: { backgroundColor: '#1f9e4f', borderRadius: 999, paddingVertical: 10, alignItems: 'center', marginTop: 8 },
   contenido: { padding: 18, paddingTop: 4, paddingBottom: 40, maxWidth: 640, width: '100%', alignSelf: 'center' },
   chips: { gap: 8, paddingVertical: 12 },
   dia: { flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 12 },

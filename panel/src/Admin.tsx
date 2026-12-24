@@ -25,10 +25,24 @@ interface Reembolso {
   telefono: string | null;
 }
 
-/** Solo para administradores de la plataforma: aprobar complejos y cerrar devoluciones manuales. */
+interface CobroAdmin {
+  id: string;
+  asistentes: number;
+  aporte: number;
+  recaudado: number;
+  comision_pct: number;
+  valor: number;
+  complejo: string;
+  dueno: string | null;
+  telefono: string;
+  inicio: string;
+}
+
+/** Solo para administradores de la plataforma: aprobar complejos, confirmar comisiones y cerrar devoluciones manuales. */
 export function Admin({ avisar, alCambiar }: { avisar: (t: string) => void; alCambiar: () => void }) {
   const [complejos, setComplejos] = useState<ComplejoAdmin[] | null>(null);
   const [reembolsos, setReembolsos] = useState<Reembolso[] | null>(null);
+  const [cobros, setCobros] = useState<CobroAdmin[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [refs, setRefs] = useState<Record<string, string>>({});
@@ -36,12 +50,14 @@ export function Admin({ avisar, alCambiar }: { avisar: (t: string) => void; alCa
   const cargar = useCallback(async () => {
     setError(null);
     try {
-      const [c, r] = await Promise.all([
+      const [c, r, k] = await Promise.all([
         api<{ complejos: ComplejoAdmin[] }>('/admin/complejos'),
         api<{ reembolsos: Reembolso[] }>('/admin/reembolsos'),
+        api<{ cobros: CobroAdmin[] }>('/admin/cobros'),
       ]);
       setComplejos(c.complejos);
       setReembolsos(r.reembolsos);
+      setCobros(k.cobros);
     } catch (e) {
       setError(mensajeDe(e));
     }
@@ -56,6 +72,20 @@ export function Admin({ avisar, alCambiar }: { avisar: (t: string) => void; alCa
       avisar(`Aprobaste "${c.nombre}". Ya aparece en la app.`);
       await cargar();
       alCambiar();
+    } catch (e) {
+      setError(mensajeDe(e));
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  async function cobro(k: CobroAdmin, accion: 'pagado' | 'exonerar') {
+    if (accion === 'exonerar' && !window.confirm(`¿Perdonar el cobro de ${pesos(k.valor)} a ${k.complejo}?`)) return;
+    setOcupado(k.id);
+    try {
+      await api(`/admin/cobros/${k.id}/${accion}`, { method: 'POST', body: accion === 'pagado' ? { ref: (refs[k.id] ?? '').trim() } : {} });
+      avisar(accion === 'pagado' ? `Registraste el pago de ${k.complejo}. Ya puede abrir partidos abiertos.` : `Perdonaste el cobro de ${k.complejo}.`);
+      await cargar();
     } catch (e) {
       setError(mensajeDe(e));
     } finally {
@@ -100,6 +130,36 @@ export function Admin({ avisar, alCambiar }: { avisar: (t: string) => void; alCa
                   <span />
                   <button className="btn verde" disabled={ocupado === c.id} onClick={() => aprobar(c)}>
                     {ocupado === c.id ? 'Aprobando…' : 'Aprobar'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="tarjeta" style={{ marginTop: 16 }}>
+            <h3 style={{ fontSize: 24, marginBottom: 4 }}>Comisiones de partidos abiertos por cobrar</h3>
+            <p className="apagado peq" style={{ marginTop: 0 }}>
+              El dueño te paga por Nequi. Cuando veas el dinero, anota la referencia y toca "Ya pagó": se le desbloquean los partidos abiertos.
+            </p>
+            {cobros?.length === 0 && <p className="apagado">No hay comisiones pendientes.</p>}
+            {cobros?.map((k) => (
+              <div key={k.id} className="datos">
+                <div><strong>{pesos(k.valor)}</strong><span>{k.complejo}</span></div>
+                <div><span>Dueño</span><span>{k.dueno ?? 'Sin nombre'} · {k.telefono}</span></div>
+                <div><span>Partido</span><span>{new Date(k.inicio).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' })} · llegaron {k.asistentes} × {pesos(k.aporte)} = {pesos(k.recaudado)} · {Number(k.comision_pct)} %</span></div>
+                <div>
+                  <input
+                    aria-label="Referencia del pago por Nequi"
+                    placeholder="Referencia del Nequi"
+                    value={refs[k.id] ?? ''}
+                    onChange={(e) => setRefs({ ...refs, [k.id]: e.target.value })}
+                    style={{ margin: 0 }}
+                  />
+                  <button className="btn verde" style={{ whiteSpace: 'nowrap' }} disabled={ocupado === k.id || !(refs[k.id] ?? '').trim()} onClick={() => cobro(k, 'pagado')}>
+                    Ya pagó
+                  </button>
+                  <button className="btn sec" style={{ whiteSpace: 'nowrap' }} disabled={ocupado === k.id} onClick={() => cobro(k, 'exonerar')}>
+                    Perdonar
                   </button>
                 </div>
               </div>

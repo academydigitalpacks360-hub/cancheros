@@ -139,3 +139,24 @@ export interface Resumen {
   neto: number;
   ocupacion_pct: number;
 }
+
+/** Comisión de partidos abiertos que el dueño debe (la paga por Nequi y la confirma un admin). */
+export interface CobroPartido {
+  id: string;
+  asistentes: number;
+  aporte: number;
+  recaudado: number;
+  comision_pct: number;
+  valor: number;
+  estado: 'pendiente' | 'pagado' | 'exonerado';
+  complejo: string;
+  cancha: string;
+  inicio: string;
+}
+
+export interface CobrosDueno {
+  pendientes: CobroPartido[];
+  historial: CobroPartido[];
+  total: number;
+  pagar_a: { nequi: string; titular: string };
+}

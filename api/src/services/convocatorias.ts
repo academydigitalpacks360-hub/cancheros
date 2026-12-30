@@ -85,7 +85,7 @@ export async function convocarEquipo(usuarioId: string, reservaId: string, d: { 
 /** El dueño abre un partido abierto en una hora libre para llenar la cancha. */
 export async function convocarComplejo(usuarioId: string, canchaId: string, d: { inicio: string; cupos: number; aporte: number; mensaje?: string }) {
   await duenoDeCancha(pool, usuarioId, canchaId);
-  const deuda = await deudaDeDueno(usuarioId);
+  const deuda = config.cobrosActivos ? await deudaDeDueno(usuarioId) : { cobros: 0, total: 0 };
   if (deuda.cobros > 0) {
     throw new AppError(409, 'pago_pendiente',
       `Tienes un pago pendiente de $${deuda.total.toLocaleString('es-CO')} por ${deuda.cobros === 1 ? 'un partido abierto' : `${deuda.cobros} partidos abiertos`}. Cuando confirmemos tu pago, puedes abrir otro.`);
@@ -450,6 +450,7 @@ export async function cobrosDeDueno(usuarioId: string) {
  * sobre los jugadores verificados y se le avisa al dueño. Corre con el mantenimiento.
  */
 export async function generarCobros() {
+  if (!config.cobrosActivos) return 0;
   const { rows } = await pool.query(
     `with nuevos as (
        insert into cobros_partido (convocatoria_id, complejo_id, asistentes, aporte, recaudado, comision_pct, valor, estado)

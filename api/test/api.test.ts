@@ -16,6 +16,9 @@ const { createHash, createHmac } = await import('node:crypto');
 const SECRETO_SIM = 'webhook-solo-para-desarrollo';
 const firmar = (cuerpo: unknown) => firmarSimulada(SECRETO_SIM, cuerpo);
 const { mantenimiento } = await import('../src/services/reservas.js');
+const { config } = await import('../src/config.js');
+// La mayoría de las pruebas son del modo con cobros; el lanzamiento gratis tiene la suya al final.
+config.cobrosActivos = true;
 
 const app = crearApp();
 let n = 0;
@@ -685,8 +688,10 @@ describe('Convocatorias y estadísticas', () => {
     const s = (await api('GET', '/me', capi.token)).body.estadisticas;
     assert.deepEqual([s.partidos, s.ausencias, s.asistencia_pct, s.canchas], [2, 1, 67, 1]);
     assert.ok(s.racha_semanas >= 1);
+    // Puntos: 2 jugados × 10 − 1 falta × 20 = 0. Faltar le quitó lo que había ganado.
+    assert.equal(s.puntos, 0);
     assert.equal(s.nivel, 'novato');
-    assert.equal(s.siguiente_nivel.faltan, 3);
+    assert.equal(s.siguiente_nivel.faltan, 50);
     const c = (await api('GET', '/me', crack.token)).body.estadisticas;
     assert.deepEqual([c.partidos, c.fair_play], [1, 5]);
 
@@ -756,5 +761,57 @@ describe('Convocatorias y estadísticas', () => {
     const libre = await api('POST', `/dueno/canchas/${cancha}/convocatoria`, dueno.token, { inicio: a(21), cupos: 2, aporte: 5000 });
     assert.equal(libre.status, 201, JSON.stringify(libre.body));
     await api('POST', `/convocatorias/${libre.body.id}/cerrar`, dueno.token);
+  });
+});
+
+describe('Lanzamiento gratis (sin cobros)', () => {
+  before(() => { config.cobrosActivos = false; });
+  after(() => { config.cobrosActivos = true; });
+
+  test('se reserva sin pagar, el dueño ve la reputación y quien falta mucho no puede reservar', async () => {
+    const cfg = await api('GET', '/config/app');
+    assert.equal(cfg.body.cobros_activos, false);
+    const pepe = await nuevoUsuario('Pepe');
+    const ca = await api('POST', `/complejos/${complejoId}/canchas`, dueno.token, {
+      nombre: 'Cancha Gratis', tipo: 'F5', precio_hora: 100000,
+      horarios: [0, 1, 2, 3, 4, 5, 6].map((d) => ({ dia_semana: d, abre: '08:00', cierra: '00:00' })),
+    });
+    const cancha = ca.body.id as string;
+
+    // Reserva confirmada de una, sin anticipo, y le llega aviso al dueño.
+    const r = await api('POST', '/reservas', pepe.token, { cancha_id: cancha, inicio: a(9) });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.deepEqual([r.body.estado, r.body.anticipo, r.body.pagado], ['confirmada', 0, 0]);
+    const { rows: av } = await pool.query(`select cuerpo from notificaciones where usuario_id = $1 and tipo = 'reserva_nueva' order by creado_en desc limit 1`, [dueno.id]);
+    assert.match(av[0].cuerpo, /Pepe reservó .* Paga en la cancha/);
+
+    // Tope de 3 reservas por jugar.
+    for (const h of [10, 11]) assert.equal((await api('POST', '/reservas', pepe.token, { cancha_id: cancha, inicio: a(h) })).status, 201);
+    assert.equal((await api('POST', '/reservas', pepe.token, { cancha_id: cancha, inicio: a(12) })).body.error, 'muchas_reservas');
+    // Cancelar no cobra nada y libera el cupo.
+    const can = await api('POST', `/reservas/${r.body.id}/cancelar`, pepe.token);
+    assert.match(can.body.mensaje, /Gracias por avisar/);
+    assert.equal((await api('POST', '/reservas', pepe.token, { cancha_id: cancha, inicio: a(12) })).status, 201);
+
+    // El dueño ve la reputación de quien reservó, y el resumen no tiene comisión.
+    const ag = await api('GET', `/dueno/complejos/${complejoId}/agenda?fecha=${manana}`, dueno.token);
+    const f = ag.body.canchas.flatMap((c: { franjas: { reserva: { cliente: string; reputacion: unknown } | null }[] }) => c.franjas).find((x: { reserva: { cliente: string } | null }) => x.reserva?.cliente === 'Pepe');
+    assert.deepEqual(f.reserva.reputacion, { partidos: 0, ausencias: 0, asistencia_pct: null, nivel_nombre: 'Novato', puntos: 0 });
+    assert.equal((await api('GET', `/dueno/complejos/${complejoId}/resumen?fecha=${manana}`, dueno.token)).body.comision, 0);
+
+    // Tres faltas en el último mes: no puede reservar por un tiempo.
+    await pool.query(`delete from reservas where jugador_id = $1`, [pepe.id]);
+    const dias = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+    for (const d of [3, 6, 9]) {
+      await pool.query(
+        `insert into reservas (cancha_id, jugador_id, origen, estado, horario, precio_lista, precio_total, creado_por)
+         values ($1, $2, 'app', 'no_show', tstzrange($3, $4), 100000, 100000, $2)`,
+        [cancha, pepe.id, dias(d), new Date(Date.parse(dias(d)) + 3_600_000).toISOString()],
+      );
+    }
+    const bloq = await api('POST', '/reservas', pepe.token, { cancha_id: cancha, inicio: a(9) });
+    assert.equal(bloq.status, 403);
+    assert.match(bloq.body.mensaje, /No llegaste a 3 partidos .* Podrás reservar de nuevo desde el/);
+    assert.equal((await api('GET', '/me', pepe.token)).body.estadisticas.puntos, 0);
   });
 });

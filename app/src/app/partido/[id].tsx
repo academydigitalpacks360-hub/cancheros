@@ -1,3 +1,4 @@
+import { useConfigApp } from '@/lib/ayuda';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
@@ -228,6 +229,7 @@ function CodigoLlegada({ c }: { c: ConvocatoriaDetalle }) {
 
 /** Caja para que quien convocó escriba el código de cada jugador que llega. */
 function RecibirLlegadas({ c, recibir, llegaron, total }: { c: ConvocatoriaDetalle; recibir: (codigo: string) => Promise<string>; llegaron: number; total: number }) {
+  const configApp = useConfigApp();
   const t = useTema();
   const [codigo, setCodigo] = useState('');
   const [resultado, setResultado] = useState<{ ok: boolean; texto: string } | null>(null);
@@ -247,7 +249,7 @@ function RecibirLlegadas({ c, recibir, llegaron, total }: { c: ConvocatoriaDetal
     <View style={[e.recibir, { backgroundColor: t.tarjeta, borderColor: t.verde }]}>
       <T v="subtitulo">Recibir jugadores</T>
       <T v="pequeno" apagado>
-        Pídele a cada jugador su código de llegada (lo tiene en su app) cuando te pague{c.aporte ? ` sus ${pesos(c.aporte)}` : ''}. Solo así le cuenta el partido{c.tipo === 'complejo' ? ' y entra en la comisión' : ''}.
+        Pídele a cada jugador su código de llegada (lo tiene en su app) cuando te pague{c.aporte ? ` sus ${pesos(c.aporte)}` : ''}. Solo así le cuenta el partido{c.tipo === 'complejo' && configApp?.cobros_activos !== false ? ' y entra en la comisión' : ''}.
       </T>
       <View style={e.filaCodigo}>
         <TextInput

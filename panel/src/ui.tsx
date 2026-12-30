@@ -39,10 +39,21 @@ export function Dialogo({ titulo, subtitulo, cerrar, children }: { titulo: strin
   );
 }
 
+let configCache: Promise<ConfigApp> | null = null;
+
+/** Datos que manda el servidor: soporte y si hay cobros (se cambian sin publicar el panel). */
+export function useConfigApp() {
+  const [c, setC] = useState<ConfigApp | null>(null);
+  useEffect(() => {
+    configCache ??= api<ConfigApp>('/config/app');
+    configCache.then(setC, () => { configCache = null; });
+  }, []);
+  return c;
+}
+
 /** Pie con los documentos legales y el WhatsApp de soporte. */
 export function Pie() {
-  const [c, setC] = useState<ConfigApp | null>(null);
-  useEffect(() => { api<ConfigApp>('/config/app').then(setC, () => {}); }, []);
+  const c = useConfigApp();
   return (
     <footer className="pie">
       {c?.soporte_whatsapp && (

@@ -1,11 +1,14 @@
 import { pool } from '../db.js';
 
-/** Nivel según los partidos jugados. Cambia el borde del cromo. */
+/** Puntos: cada partido jugado suma y cada vez que no llega resta (nunca baja de 0). */
+export const PUNTOS = { jugado: 10, ausencia: -20 } as const;
+
+/** Nivel según los puntos. Cambia el borde del cromo; faltar baja de nivel. */
 export const NIVELES = [
   { id: 'novato', nombre: 'Novato', desde: 0 },
-  { id: 'titular', nombre: 'Titular', desde: 5 },
-  { id: 'crack', nombre: 'Crack', desde: 20 },
-  { id: 'leyenda', nombre: 'Leyenda', desde: 50 },
+  { id: 'titular', nombre: 'Titular', desde: 50 },
+  { id: 'crack', nombre: 'Crack', desde: 200 },
+  { id: 'leyenda', nombre: 'Leyenda', desde: 500 },
 ] as const;
 
 /** Lunes (UTC) de la semana de una fecha, como número de semana desde 1970. */
@@ -16,6 +19,7 @@ const semana = (d: Date) => Math.floor((d.getTime() / 864e5 + 3) / 7);
  * - partidos: los que reservó por la app y ya se jugaron, más los de convocatorias con llegada verificada (código).
  * - asistencia_pct: partidos / (partidos + ausencias). Ausencias = "no llegó" marcado por el complejo o el capitán.
  * - fair_play: promedio de 1 a 5 que le dan los capitanes que lo aceptaron.
+ * - puntos: +10 por partido jugado, −20 por cada vez que no llegó. Define el nivel.
  * - canchas: cuántas canchas distintas ha jugado. racha: semanas seguidas jugando (hasta esta semana o la anterior).
  */
 export async function estadisticasDe(usuarioId: string) {
@@ -45,8 +49,9 @@ export async function estadisticasDe(usuarioId: string) {
   let s = semana(new Date());
   if (!semanas.has(s)) s -= 1; // si esta semana aún no juega, la racha cuenta hasta la anterior
   while (semanas.has(s)) { racha++; s--; }
-  const nivel = [...NIVELES].reverse().find((n) => partidos >= n.desde)!;
-  const siguiente = NIVELES.find((n) => n.desde > partidos) ?? null;
+  const puntos = Math.max(0, partidos * PUNTOS.jugado + (x.ausencias as number) * PUNTOS.ausencia);
+  const nivel = [...NIVELES].reverse().find((n) => puntos >= n.desde)!;
+  const siguiente = NIVELES.find((n) => n.desde > puntos) ?? null;
   return {
     partidos,
     ausencias: x.ausencias as number,
@@ -57,6 +62,8 @@ export async function estadisticasDe(usuarioId: string) {
     racha_semanas: racha,
     nivel: nivel.id,
     nivel_nombre: nivel.nombre,
-    siguiente_nivel: siguiente ? { nombre: siguiente.nombre, faltan: siguiente.desde - partidos } : null,
+    puntos,
+    /** faltan = puntos que le faltan para el siguiente nivel. */
+    siguiente_nivel: siguiente ? { nombre: siguiente.nombre, faltan: siguiente.desde - puntos } : null,
   };
 }

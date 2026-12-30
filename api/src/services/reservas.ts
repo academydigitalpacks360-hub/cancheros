@@ -68,6 +68,7 @@ async function vencerApartados(c: Cliente | typeof pool, canchaId?: string) {
 
 /** Aparta una franja por unos minutos mientras el jugador paga. */
 export async function apartar(usuarioId: string, canchaId: string, inicio: string) {
+  if (!config.cobrosActivos) return reservarGratis(usuarioId, canchaId, inicio);
   const id = await tx(async (c) => {
     await vencerApartados(c, canchaId);
     const { rows } = await c.query(
@@ -99,6 +100,61 @@ export async function apartar(usuarioId: string, canchaId: string, inicio: strin
 }
 
 /** Suelta un apartado sin pagar (el jugador quiere otro horario). */
+/**
+ * Lanzamiento gratis: la reserva queda confirmada de una, sin pagar en la app; todo se paga
+ * en la cancha. Para cuidar a los complejos: un tope de reservas a la vez, y quien falta mucho
+ * no puede reservar por un tiempo.
+ */
+async function reservarGratis(usuarioId: string, canchaId: string, inicio: string) {
+  const id = await tx(async (c) => {
+    const faltas = await c.query(
+      `select count(*) as n, max(fecha) as ultima from (
+         select upper(horario) as fecha from reservas where jugador_id = $1 and estado = 'no_show'
+         union all
+         select upper(r.horario) from convocatoria_jugadores j join convocatorias cv on cv.id = j.convocatoria_id
+           join reservas r on r.id = cv.reserva_id where j.jugador_id = $1 and j.asistio = false
+       ) x where fecha > now() - make_interval(days => $2)`,
+      [usuarioId, config.ausencias.dias],
+    );
+    if (faltas.rows[0].n >= config.ausencias.max) {
+      const hasta = new Date(new Date(faltas.rows[0].ultima).getTime() + config.ausencias.dias * 864e5);
+      throw new AppError(403, 'muchas_ausencias',
+        `No llegaste a ${faltas.rows[0].n} partidos que reservaste en el último mes. Podrás reservar de nuevo desde el ${hasta.toLocaleDateString('es-CO', { day: 'numeric', month: 'long', timeZone: 'America/Bogota' })}.`);
+    }
+    const activas = await c.query(
+      `select count(*) as n from reservas where jugador_id = $1 and origen = 'app' and estado = 'confirmada' and lower(horario) > now()`,
+      [usuarioId],
+    );
+    if (activas.rows[0].n >= config.maxReservasGratis) {
+      throw new AppError(429, 'muchas_reservas', `Ya tienes ${config.maxReservasGratis} reservas por jugar. Juega o cancela una para reservar otra.`);
+    }
+    const f = await franja(c, canchaId, inicio, false);
+    if (f.estado !== 'libre' && f.estado !== 'relampago') throw horarioOcupado();
+    try {
+      const r = await c.query(
+        `insert into reservas (cancha_id, jugador_id, origen, estado, horario, precio_lista, descuento,
+                               precio_total, anticipo, oferta_id, creado_por)
+         values ($1, $2, 'app', 'confirmada', tstzrange($3, $4), $5, $6, $7, 0, $8, $2)
+         returning id`,
+        [canchaId, usuarioId, f.inicio, f.fin, f.precio_lista, f.precio_lista - f.precio, f.precio, f.oferta_id],
+      );
+      const nombre = (await c.query(`select nombre from usuarios where id = $1`, [usuarioId])).rows[0]?.nombre || 'Un jugador';
+      await c.query(
+        `insert into notificaciones (usuario_id, tipo, titulo, cuerpo, datos)
+         select $1, 'reserva_nueva', '📅 Nueva reserva', $2 || ' reservó ' || ca.nombre || ' · ' ||
+                to_char($3::timestamptz at time zone co.zona_horaria, 'DD/MM HH24:MI') || '. Paga en la cancha.', $4
+           from canchas ca join complejos co on co.id = ca.complejo_id where ca.id = $5`,
+        [f.dueno_id, nombre, f.inicio, { url: '/agenda' }, canchaId],
+      );
+      return r.rows[0].id as string;
+    } catch (e) {
+      if (esCruce(e)) throw horarioOcupado();
+      throw e;
+    }
+  });
+  return verReserva(id);
+}
+
 export async function soltar(usuarioId: string, reservaId: string) {
   const r = await pool.query(
     `update reservas set estado = 'cancelada', cancelado_en = now(), motivo_cancelacion = 'Soltado por el jugador'
@@ -312,12 +368,15 @@ export async function cancelarPorJugador(usuarioId: string, reservaId: string) {
     return { reembolsa: r.estado === 'confirmada' && faltan >= r.horas, horas: r.horas as number };
   });
   const devuelto = reembolsa ? await reembolsarTodo(reservaId) : 0;
+  const reserva = await verReserva(reservaId);
   return {
-    reserva: await verReserva(reservaId),
+    reserva,
     reembolso: devuelto,
     mensaje: devuelto
       ? 'Cancelada. Te devolvemos lo que pagaste.'
-      : `Cancelada. Faltaban menos de ${horas} horas, así que el anticipo no se devuelve.`,
+      : !reserva?.pagado
+        ? 'Cancelada. Gracias por avisar a tiempo: así otro equipo puede jugar.'
+        : `Cancelada. Faltaban menos de ${horas} horas, así que el anticipo no se devuelve.`,
   };
 }
 

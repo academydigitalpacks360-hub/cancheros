@@ -149,6 +149,9 @@ export interface Estadisticas {
   racha_semanas: number;
   nivel: Nivel;
   nivel_nombre: string;
+  /** +10 por partido jugado, −20 por cada vez que no llegó. */
+  puntos: number;
+  /** faltan = puntos que le faltan para el siguiente nivel. */
   siguiente_nivel: { nombre: string; faltan: number } | null;
 }
 
@@ -267,6 +270,8 @@ export interface FranjaAgenda {
     cliente: string | null;
     pagado: number;
     convocatoria: { id: string; cupos: number; aceptados: number; estado: string; aporte: number } | null;
+    /** Cómo le ha ido a quien reservó por la app: si suele llegar. */
+    reputacion?: { partidos: number; ausencias: number; asistencia_pct: number | null; nivel_nombre: string; puntos: number } | null;
   } | null;
 }
 
@@ -302,4 +307,6 @@ export interface ConfigApp {
   soporte_mensaje: string;
   terminos_url: string;
   privacidad_url: string;
+  /** false = lanzamiento gratis: se reserva sin pagar en la app y no hay comisiones. */
+  cobros_activos?: boolean;
 }

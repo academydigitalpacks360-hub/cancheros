@@ -15,7 +15,8 @@ export function Estadisticas({ d }: { d: Datos }) {
     { valor: fairPlay(d), titulo: `Fair play${d.calificaciones ? ` (${d.calificaciones})` : ''}` },
     { valor: d.racha_semanas ? `🔥 ${d.racha_semanas}` : '0', titulo: d.racha_semanas === 1 ? 'Semana seguida' : 'Semanas seguidas' },
   ];
-  const meta = d.siguiente_nivel ? d.partidos + d.siguiente_nivel.faltan : d.partidos;
+  const puntos = d.puntos ?? 0;
+  const meta = d.siguiente_nivel ? puntos + d.siguiente_nivel.faltan : puntos;
   return (
     <View style={[e.caja, { backgroundColor: t.tarjeta, borderColor: t.linea }]} accessibilityLabel="Tus estadísticas">
       <View style={e.grilla}>
@@ -27,13 +28,14 @@ export function Estadisticas({ d }: { d: Datos }) {
         ))}
       </View>
       <View style={[e.barra, { backgroundColor: t.suave }]}>
-        <View style={{ width: `${meta ? Math.min(100, (d.partidos / meta) * 100) : 100}%`, height: '100%', backgroundColor: t.naranja, borderRadius: 4 }} />
+        <View style={{ width: `${meta ? Math.min(100, (puntos / meta) * 100) : 100}%`, height: '100%', backgroundColor: t.naranja, borderRadius: 4 }} />
       </View>
       <T v="pequeno" apagado style={{ textAlign: 'center' }}>
-        Nivel <T v="pequeno" style={{ fontWeight: '700' }}>{d.nivel_nombre}</T>
-        {d.siguiente_nivel ? ` · te ${d.siguiente_nivel.faltan === 1 ? 'falta 1 partido' : `faltan ${d.siguiente_nivel.faltan} partidos`} para ${d.siguiente_nivel.nombre}` : ' · ¡el nivel más alto!'}
+        Nivel <T v="pequeno" style={{ fontWeight: '700' }}>{d.nivel_nombre}</T> · {puntos} puntos
+        {d.siguiente_nivel ? ` · te faltan ${d.siguiente_nivel.faltan} para ${d.siguiente_nivel.nombre}` : ' · ¡el nivel más alto!'}
         {d.canchas > 1 ? ` · ${d.canchas} canchas distintas` : ''}
       </T>
+      <T v="pequeno" apagado style={{ textAlign: 'center', marginTop: 2 }}>+10 por partido jugado · −20 si no llegas sin cancelar</T>
     </View>
   );
 }

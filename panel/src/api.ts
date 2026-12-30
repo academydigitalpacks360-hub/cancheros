@@ -108,6 +108,8 @@ export interface Cancha {
 export interface ConfigApp {
   soporte_whatsapp: string | null;
   soporte_mensaje: string;
+  /** false = lanzamiento gratis: se reserva sin pagar en la app y no hay comisiones. */
+  cobros_activos?: boolean;
 }
 
 export type EstadoFranja = 'libre' | 'relampago' | 'en_pago' | 'ocupada' | 'pasada';
@@ -119,7 +121,8 @@ export interface FranjaAgenda {
   precio: number;
   descuento_pct: number;
   oferta_id: string | null;
-  reserva: { id: string; codigo: string; origen: 'app' | 'manual' | 'bloqueo'; cliente: string | null; pagado: number; convocatoria: { id: string; cupos: number; aceptados: number; aporte: number } | null } | null;
+  reserva: { id: string; codigo: string; origen: 'app' | 'manual' | 'bloqueo'; cliente: string | null; pagado: number; convocatoria: { id: string; cupos: number; aceptados: number; aporte: number } | null;
+    reputacion?: { partidos: number; ausencias: number; asistencia_pct: number | null; nivel_nombre: string; puntos: number } | null } | null;
 }
 
 export interface CanchaAgenda {

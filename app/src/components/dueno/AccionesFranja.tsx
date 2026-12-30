@@ -11,7 +11,7 @@ const PCTS = [10, 20, 30, 40, 50];
 const POR_TIPO: Record<string, number> = { F5: 10, F6: 12, F7: 14, F8: 16, F9: 18, F11: 22 };
 
 /** Hoja que sale desde abajo al tocar una franja de la agenda: registrar, bloquear, cancelar o lanzar relámpago. */
-export function AccionesFranja({ cancha, franja: f, cerrar, listo, deuda = 0, comisionPct = 10 }: {
+export function AccionesFranja({ cancha, franja: f, cerrar, listo, deuda = 0, comisionPct = 10, cobros = true }: {
   cancha: CanchaAgenda;
   franja: FranjaAgenda;
   cerrar: () => void;
@@ -19,6 +19,8 @@ export function AccionesFranja({ cancha, franja: f, cerrar, listo, deuda = 0, co
   /** Comisión de partidos abiertos sin pagar: mientras haya, no se pueden abrir más. */
   deuda?: number;
   comisionPct?: number;
+  /** false = lanzamiento gratis: sin comisiones ni pagos por la app. */
+  cobros?: boolean;
 }) {
   const t = useTema();
   const insets = useSafeAreaInsets();
@@ -123,8 +125,20 @@ export function AccionesFranja({ cancha, franja: f, cerrar, listo, deuda = 0, co
                   <Fila izq="Quién" der={r.cliente || '—'} />
                   <Fila izq="Cómo reservó" der={r.origen === 'app' ? 'Por la app' : r.origen === 'manual' ? 'Registro manual' : 'Bloqueo'} />
                   {r.origen !== 'bloqueo' && <Fila izq="Código" der={r.codigo} />}
-                  {r.origen === 'app' && <Fila izq="Pagado por la app" der={pesos(r.pagado)} />}
+                  {r.origen === 'app' && (cobros || r.pagado > 0 ? <Fila izq="Pagado por la app" der={pesos(r.pagado)} /> : <Fila izq="Te paga en la cancha" der={pesos(f.precio)} />)}
                 </View>
+                {r.origen === 'app' && r.reputacion && (
+                  <View style={[e.caja, { backgroundColor: r.reputacion.ausencias > 0 ? t.avisoFondo : t.suave }]}>
+                    <T v="fuerte" color={r.reputacion.ausencias > 0 ? t.avisoTinta : undefined} style={{ marginTop: 8 }}>
+                      {r.reputacion.partidos === 0 && r.reputacion.ausencias === 0
+                        ? '🆕 Jugador nuevo en Cancheros'
+                        : `${r.reputacion.ausencias > 0 ? '⚠️' : '✅'} Llegó a ${r.reputacion.partidos} de ${r.reputacion.partidos + r.reputacion.ausencias} partidos`}
+                    </T>
+                    <T v="pequeno" apagado style={{ marginBottom: 8 }}>
+                      Nivel {r.reputacion.nivel_nombre} · {r.reputacion.puntos} puntos{r.reputacion.ausencias > 0 ? ` · faltó ${r.reputacion.ausencias} ${r.reputacion.ausencias === 1 ? 'vez' : 'veces'}` : ''}
+                    </T>
+                  </View>
+                )}
                 {r.convocatoria && (
                   <View style={[e.caja, { backgroundColor: t.avisoFondo }]}>
                     <T v="fuerte" color={t.avisoTinta} style={{ marginTop: 8 }}>🏟️ Partido abierto: {r.convocatoria.aceptados} de {r.convocatoria.cupos} apuntados</T>
@@ -170,7 +184,7 @@ export function AccionesFranja({ cancha, franja: f, cerrar, listo, deuda = 0, co
                 </View>
                 <View style={[e.separador, { backgroundColor: t.linea }]} />
                 <T v="fuerte">🏟️ Abrir partido abierto</T>
-                <T v="pequeno" apagado>Para llenar la cancha: avisamos a los jugadores cercanos y se apuntan sueltos. Cada uno te paga su parte al llegar y te da su código de llegada. Cancheros cobra su comisión ({comisionPct} %) solo sobre los que llegaron.</T>
+                <T v="pequeno" apagado>Para llenar la cancha: avisamos a los jugadores cercanos y se apuntan sueltos. Cada uno te paga su parte al llegar y te da su código de llegada.{cobros ? ` Cancheros cobra su comisión (${comisionPct} %) solo sobre los que llegaron.` : ' Sin comisión.'}</T>
                 {deuda > 0 ? (
                   <Aviso texto={`Tienes un pago pendiente de ${pesos(deuda)} por partidos abiertos. Cuando confirmemos tu pago, puedes abrir otro.`} />
                 ) : (<>

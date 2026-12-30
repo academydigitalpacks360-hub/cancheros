@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { pool, tx } from '../db.js';
 import { AppError, noEncontrado, prohibido } from '../errores.js';
 import { autenticar } from '../services/auth.js';
+import { config } from '../config.js';
+import { estadisticasDe } from '../services/estadisticas.js';
 import { agregarFotoCancha, quitarFotoCancha } from '../services/imagenes.js';
 import { cerrarPorReserva, cobrosDeDueno, convocarComplejo } from '../services/convocatorias.js';
 import { cancelarPorDueno, duenoDeCancha, lanzarRelampago, reservaManual } from '../services/reservas.js';
@@ -41,7 +43,7 @@ const AGENDA_SQL = `
          (select jsonb_build_object('id', cv.id, 'cupos', cv.cupos, 'estado', cv.estado, 'aporte', cv.aporte,
                    'aceptados', (select count(*) from convocatoria_jugadores j where j.convocatoria_id = cv.id and j.estado = 'aceptado'))
             from convocatorias cv where cv.reserva_id = r.id and cv.estado <> 'cerrada') as convocatoria,
-         coalesce(nullif(u.nombre, ''), r.nombre_contacto) as cliente, co.comision_pct
+         coalesce(nullif(u.nombre, ''), r.nombre_contacto) as cliente, co.comision_pct, r.jugador_id
     from canchas ca join complejos co on co.id = ca.complejo_id
     cross join lateral disponibilidad(ca.id, coalesce($2::date, (now() at time zone co.zona_horaria)::date)) d
     left join reservas r on r.id = d.reserva_id
@@ -211,11 +213,17 @@ export async function rutasDueno(app: FastifyInstance) {
     await duenoDeComplejo(req.usuarioId, id);
     const { rows } = await pool.query(AGENDA_SQL, [id, fechaQ.parse(req.query).fecha ?? null]);
     const canchas = new Map<string, { id: string; nombre: string; tipo: string; franjas: unknown[] }>();
+    // Reputación de quien reservó por la app, para que el dueño sepa si suele llegar.
+    const reputacion = new Map<string, unknown>();
+    for (const jid of new Set(rows.filter((f) => f.origen === 'app' && f.jugador_id).map((f) => f.jugador_id as string))) {
+      const s = await estadisticasDe(jid);
+      reputacion.set(jid, { partidos: s.partidos, ausencias: s.ausencias, asistencia_pct: s.asistencia_pct, nivel_nombre: s.nivel_nombre, puntos: s.puntos });
+    }
     for (const f of rows) {
       if (!canchas.has(f.cancha_id)) canchas.set(f.cancha_id, { id: f.cancha_id, nombre: f.cancha, tipo: f.tipo, franjas: [] });
       canchas.get(f.cancha_id)!.franjas.push({
         inicio: f.inicio, fin: f.fin, estado: f.estado, precio: f.precio, descuento_pct: f.descuento_pct, oferta_id: f.oferta_id,
-        reserva: f.reserva_id ? { id: f.reserva_id, codigo: f.codigo, origen: f.origen, estado: f.reserva_estado, cliente: f.cliente, pagado: f.pagado, convocatoria: f.convocatoria } : null,
+        reserva: f.reserva_id ? { id: f.reserva_id, codigo: f.codigo, origen: f.origen, estado: f.reserva_estado, cliente: f.cliente, pagado: f.pagado, convocatoria: f.convocatoria, reputacion: reputacion.get(f.jugador_id) ?? null } : null,
       });
     }
     return { canchas: [...canchas.values()] };
@@ -237,6 +245,7 @@ export async function rutasDueno(app: FastifyInstance) {
       [id, fechaQ.parse(req.query).fecha ?? null],
     );
     const r = rows[0];
+    if (!config.cobrosActivos) r.comision = 0;
     return { ...r, ocupacion_pct: r.franjas ? Math.round((r.ocupadas / r.franjas) * 100) : 0, neto: r.ingresos - r.comision };
   });
 

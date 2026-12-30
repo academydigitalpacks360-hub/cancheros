@@ -1,3 +1,4 @@
+import { useConfigApp } from '@/lib/ayuda';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -11,6 +12,7 @@ import { useTema } from '@/lib/tema';
 
 /** Detalle de una cancha: días, franjas libres y botón para apartar. */
 export default function DetalleCancha() {
+  const configApp = useConfigApp();
   const { id } = useLocalSearchParams<{ id: string }>();
   const t = useTema();
   const insets = useSafeAreaInsets();
@@ -46,7 +48,9 @@ export default function DetalleCancha() {
     try {
       const r = await api<Reserva>('/reservas', { method: 'POST', body: { cancha_id: id, inicio: elegida.inicio } });
       setElegida(null);
-      router.push({ pathname: '/pagar/[id]', params: { id: r.id } });
+      // Lanzamiento gratis: la reserva ya queda confirmada y no hay nada que pagar en la app.
+      if (r.estado === 'confirmada') router.push({ pathname: '/confirmada/[id]', params: { id: r.id } });
+      else router.push({ pathname: '/pagar/[id]', params: { id: r.id } });
     } catch (e) {
       setError(mensajeDe(e));
       if (e instanceof ApiError && e.status === 409) {
@@ -153,13 +157,15 @@ export default function DetalleCancha() {
             )}
             {cancha && (
               <T v="pequeno" apagado style={{ marginTop: 16 }}>
-                Apartas con el {cancha.anticipo_pct} % y pagas el resto en la cancha. Cancelación gratis hasta {cancha.cancelacion_gratis_horas} horas antes.
+                {configApp && configApp.cobros_activos === false
+                  ? 'Reservar es gratis: pagas todo en la cancha. Si no puedes ir, cancela en la app; cada vez que faltas sin avisar pierdes puntos.'
+                  : `Apartas con el ${cancha.anticipo_pct} % y pagas el resto en la cancha. Cancelación gratis hasta ${cancha.cancelacion_gratis_horas} horas antes.`}
               </T>
             )}
           </ScrollView>
           <View style={[e.pie, { backgroundColor: t.tarjeta, borderTopColor: t.linea, paddingBottom: 12 + insets.bottom }]}>
             <Boton
-              titulo={elegida ? `Apartar ${rango(elegida.inicio, elegida.fin)} · ${pesos(elegida.precio)}` : 'Elige un horario'}
+              titulo={elegida ? `${configApp?.cobros_activos === false ? 'Reservar' : 'Apartar'} ${rango(elegida.inicio, elegida.fin)} · ${pesos(elegida.precio)}` : 'Elige un horario'}
               deshabilitado={!elegida}
               cargando={apartando}
               onPress={apartar}

@@ -35,7 +35,7 @@ export default function Confirmada() {
               <Circle cx={42} cy={42} r={40} fill={t.verde} />
               <Path d="M25 43l11 11 23-24" fill="none" stroke="#fff" strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
             </Svg>
-            <T v="titulo" style={{ marginTop: 14, textAlign: 'center' }}>¡Cancha apartada!</T>
+            <T v="titulo" style={{ marginTop: 14, textAlign: 'center' }}>{r.pagado > 0 ? '¡Cancha apartada!' : '¡Cancha reservada!'}</T>
             <T apagado style={{ textAlign: 'center' }}>{r.complejo} · {r.cancha}</T>
             <T v="fuerte" style={{ textAlign: 'center' }}>{cuando(r.inicio, r.fin)}</T>
           </View>
@@ -44,8 +44,17 @@ export default function Confirmada() {
             <T v="titulo" style={{ letterSpacing: 2 }}>{r.codigo}</T>
           </View>
           <T apagado style={{ textAlign: 'center', marginBottom: 20 }}>
-            Pagaste {pesos(r.pagado)}.{r.saldo > 0 ? ` Quedan ${pesos(r.saldo)} por pagar en la cancha.` : ''}
+            {r.pagado > 0
+              ? `Pagaste ${pesos(r.pagado)}.${r.saldo > 0 ? ` Quedan ${pesos(r.saldo)} por pagar en la cancha.` : ''}`
+              : `Pagas ${pesos(r.precio_total)} directamente en la cancha.`}
           </T>
+          {r.pagado === 0 && (
+            <View style={[e.codigo, { backgroundColor: t.avisoFondo, marginTop: 0 }]}>
+              <T v="pequeno" color={t.avisoTinta} style={{ textAlign: 'center' }}>
+                ⚽ Cada partido que juegas te suma 10 puntos. Si no puedes ir, cancela en Mis reservas: faltar sin avisar te resta 20.
+              </T>
+            </View>
+          )}
           <Boton titulo="Invitar a mi equipo" onPress={invitar} />
           <Boton titulo="Ver mis reservas" variante="secundario" onPress={() => router.replace('/reservas')} style={{ marginTop: 10 }} />
         </ScrollView>

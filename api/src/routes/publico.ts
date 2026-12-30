@@ -42,6 +42,8 @@ export async function rutasPublicas(app: FastifyInstance) {
     soporte_mensaje: 'Hola, necesito ayuda con Cancheros.',
     terminos_url: '/legal/terminos',
     privacidad_url: '/legal/privacidad',
+    /** false = lanzamiento gratis: se reserva sin pagar en la app y no hay comisiones. */
+    cobros_activos: config.cobrosActivos,
   }));
 
   app.get('/legal/:doc', async (req, reply) => {

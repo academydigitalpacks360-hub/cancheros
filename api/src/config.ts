@@ -8,6 +8,13 @@ const e = (k: string) => process.env[k] ?? '';
  */
 const modoPruebas = process.env.MODO_PRUEBAS === '1';
 
+/**
+ * Cobros: con COBROS_ACTIVOS=1 el jugador paga un anticipo en la app y Cancheros cobra comisión.
+ * Sin ella (lanzamiento gratis) se reserva sin pagar en la app, todo se paga en la cancha y no
+ * hay comisiones. Todo el código de pagos sigue ahí para activarlo cuando se quiera.
+ */
+const cobrosActivos = process.env.COBROS_ACTIVOS === '1';
+
 /** Pasarela activa: simulado | mercadopago | wompi. */
 const pasarela = (process.env.PASARELA ?? 'simulado') as 'simulado' | 'mercadopago' | 'wompi';
 
@@ -19,8 +26,8 @@ const requeridas: Record<string, string[]> = {
 if (!(pasarela in requeridas)) throw new Error(`PASARELA desconocida: ${pasarela}`);
 
 if (env === 'production') {
-  if (pasarela === 'simulado' && !modoPruebas) throw new Error('En producción hay que elegir una pasarela real (PASARELA=mercadopago o wompi)');
-  for (const k of ['DATABASE_URL', 'JWT_SECRET', ...requeridas[pasarela]]) {
+  if (cobrosActivos && pasarela === 'simulado' && !modoPruebas) throw new Error('En producción hay que elegir una pasarela real (PASARELA=mercadopago o wompi)');
+  for (const k of ['DATABASE_URL', 'JWT_SECRET', ...(cobrosActivos ? requeridas[pasarela] : [])]) {
     if (!process.env[k]) throw new Error(`Falta la variable de entorno ${k}`);
   }
 }
@@ -63,6 +70,12 @@ export const config = {
   radioRelampagoKm: 5,
   /** Radio en km para avisar de convocatorias (faltan jugadores / partido abierto). */
   radioConvocatoriaKm: 10,
+  /** false = lanzamiento gratis: reservas sin pago en la app y sin comisiones. Se puede cambiar en pruebas. */
+  cobrosActivos,
+  /** Sin cobros: cuántas reservas futuras puede tener un jugador a la vez (evita acaparar). */
+  maxReservasGratis: 3,
+  /** Sin cobros: con tantas inasistencias en los últimos días, no puede reservar por un tiempo. */
+  ausencias: { max: 3, dias: 30 },
   /** A dónde paga el dueño la comisión de los partidos abiertos (lo confirma un administrador). */
   cobro: {
     nequi: (process.env.COBRO_NEQUI ?? '').replace(/\D/g, ''),

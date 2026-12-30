@@ -101,6 +101,7 @@ function AgendaComplejo({ complejo, otros, elegir, recargarComplejos }: {
   elegir: (id: string) => void;
   recargarComplejos: () => Promise<void>;
 }) {
+  const configApp = useConfigApp();
   const t = useTema();
   const [fecha, setFecha] = useState(() => fechaLocal(new Date()));
   const [canchas, setCanchas] = useState<CanchaAgenda[] | null>(null);
@@ -196,7 +197,7 @@ function AgendaComplejo({ complejo, otros, elegir, recargarComplejos }: {
             <View style={e.kpis}>
               <Kpi t={t} titulo="Ocupación" valor={`${resumen.ocupacion_pct} %`} barra={resumen.ocupacion_pct} />
               <Kpi t={t} titulo="Ingresos del día" valor={pesos(Number(resumen.ingresos))} nota={`Te quedan ${pesos(Number(resumen.neto))}`} />
-              <Kpi t={t} titulo="Por la app" valor={String(resumen.reservas_app)} nota={`Comisión ${pesos(Number(resumen.comision))}`} />
+              <Kpi t={t} titulo="Por la app" valor={String(resumen.reservas_app)} nota={configApp?.cobros_activos === false ? 'Gratis' : `Comisión ${pesos(Number(resumen.comision))}`} />
               <Kpi t={t} titulo="Manuales" valor={String(resumen.reservas_manuales)} nota="Sin comisión" />
             </View>
           )}
@@ -244,6 +245,7 @@ function AgendaComplejo({ complejo, otros, elegir, recargarComplejos }: {
           listo={(m) => { setAbierta(null); setAviso(m); void cargar(); }}
           deuda={cobros?.total ?? 0}
           comisionPct={Number(complejo.comision_pct)}
+          cobros={configApp?.cobros_activos !== false}
         />
       )}
     </Pantalla>

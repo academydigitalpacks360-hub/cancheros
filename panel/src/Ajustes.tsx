@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { api, mensajeDe, type Complejo } from './api';
-import { Aviso } from './ui';
+import { Aviso, useConfigApp } from './ui';
 
 /** Datos del complejo y reglas de reserva (anticipo y cancelación). */
 export function Ajustes({ complejo, avisar, alGuardar }: { complejo: Complejo; avisar: (t: string) => void; alGuardar: () => void }) {
+  const gratis = useConfigApp()?.cobros_activos === false;
   const [nombre, setNombre] = useState(complejo.nombre);
   const [direccion, setDireccion] = useState(complejo.direccion);
   const [telefono, setTelefono] = useState(complejo.telefono ?? '');
@@ -56,7 +57,9 @@ export function Ajustes({ complejo, avisar, alGuardar }: { complejo: Complejo; a
           {[0, 1, 2, 3, 6, 12, 24, 48].map((h) => <option key={h} value={h}>{h === 0 ? 'Cualquier momento antes del partido' : `${h} ${h === 1 ? 'hora' : 'horas'} antes`}</option>)}
         </select>
         <p className="apagado peq" style={{ marginTop: -6 }}>Si cancelan después de eso, no se les devuelve el anticipo.</p>
-        <p className="apagado peq">Comisión de la plataforma por reservas de la app: {complejo.comision_pct} %. Las reservas que registras a mano no pagan comisión.</p>
+        <p className="apagado peq">{gratis
+          ? 'Durante el lanzamiento Cancheros es gratis: los jugadores reservan sin pagar en la app (te pagan todo en la cancha) y no hay comisiones. El anticipo se usará cuando se activen los pagos.'
+          : `Comisión de la plataforma por reservas de la app: ${complejo.comision_pct} %. Las reservas que registras a mano no pagan comisión.`}</p>
       </div>
       {error && <Aviso texto={error} />}
       <button className="btn verde" style={{ marginTop: 16 }} disabled={guardando || nombre.trim().length < 2 || direccion.trim().length < 3}>

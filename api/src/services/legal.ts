@@ -7,7 +7,7 @@ import { config } from '../config.js';
  * variables de entorno (OPERADOR_NOMBRE, OPERADOR_NIT, CONTACTO_EMAIL, SOPORTE_WHATSAPP).
  */
 
-const ACTUALIZADO = '23 de diciembre de 2026';
+const ACTUALIZADO = '30 de diciembre de 2026';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
@@ -39,7 +39,7 @@ const TERMINOS = () => `
 <li>La información que des (nombre, número, foto) debe ser real y no puede ser ofensiva ni infringir derechos de otras personas. Podemos retirar contenido o suspender cuentas que incumplan estos términos.</li>
 </ul>
 
-<h2>3. Reservas y pagos (jugadores)</h2>
+${config.cobrosActivos ? `<h2>3. Reservas y pagos (jugadores)</h2>
 <ul>
 <li>Al elegir una hora, esta se aparta por <b>10 minutos</b> mientras pagas. Si no completas el pago en ese tiempo, la hora se libera.</li>
 <li>Según el complejo, pagas un <b>anticipo</b> (un porcentaje del precio) o el valor total. El saldo, si lo hay, se paga directamente en el complejo.</li>
@@ -63,7 +63,29 @@ const TERMINOS = () => `
 <li>Los complejos se publican después de una revisión de Cancheros, que puede rechazar o retirar publicaciones.</li>
 <li>Por cada reserva pagada en la app, Cancheros cobra la <b>comisión</b> acordada con el complejo, que se ve en el panel. Las reservas que el dueño registra a mano (WhatsApp, teléfono) no pagan comisión.</li>
 <li>En los <b>partidos abiertos</b>, Cancheros cobra al dueño la misma comisión sobre lo que pagaron los jugadores cuya llegada se verificó con su código (aporte × jugadores verificados). El cobro se genera unas horas después del partido y se paga por el medio que indica la app (por ejemplo, Nequi). Mientras haya un cobro pendiente, el dueño no puede abrir nuevos partidos abiertos.</li>
-<li>El dueño debe respetar las reservas hechas por la app. Si cancela una, el jugador recibe la devolución completa.</li>
+` : `<h2>3. Reservas (jugadores)</h2>
+<ul>
+<li>Por ahora reservar en Cancheros es <b>gratis</b>: no pagas nada en la app. La hora queda reservada de inmediato y el valor de la cancha se paga <b>directamente en el complejo</b>, por el medio que acepte el dueño.</li>
+<li>Para que todos puedan jugar, puedes tener hasta <b>${config.maxReservasGratis} reservas</b> por jugar al mismo tiempo.</li>
+<li>Los precios los fija cada complejo. Los descuentos "relámpago" son ofertas por tiempo limitado que publica el dueño.</li>
+<li>Al llegar, muestra tu <b>código de reserva</b> en el complejo.</li>
+</ul>
+
+<h2>4. Cancelaciones, asistencia y puntos</h2>
+<ul>
+<li>Si no puedes ir, <b>cancela en la app</b> lo antes posible para que otro equipo pueda usar la hora. Cancelar no tiene costo.</li>
+<li>El complejo marca en la app si llegaste o no. Cada partido jugado te suma <b>puntos</b> y cada vez que no llegas sin cancelar te resta, lo que puede bajarte de nivel. Los dueños ven tu asistencia cuando reservas.</li>
+<li>Si no llegas a <b>${config.ausencias.max} partidos</b> que reservaste dentro de ${config.ausencias.dias} días, no podrás reservar por la app durante ${config.ausencias.dias} días contados desde la última falta.</li>
+<li>Si crees que te marcaron mal, escríbenos desde Soporte y lo revisamos con el complejo.</li>
+</ul>
+
+<h2>5. Dueños de canchas</h2>
+<ul>
+<li>El dueño declara que tiene derecho a ofrecer las canchas que publica y que la información (dirección, ubicación, fotos, precios y horarios) es veraz y está al día.</li>
+<li>Los complejos se publican después de una revisión de Cancheros, que puede rechazar o retirar publicaciones.</li>
+<li>Durante el lanzamiento, usar Cancheros es <b>gratis</b> para el dueño: no hay comisiones por reservas ni por partidos abiertos. Si esto cambia, avisaremos con al menos 30 días de anticipación y el dueño podrá decidir si sigue.</li>
+<li>El dueño se compromete a marcar de buena fe qué jugadores llegaron y cuáles no, porque eso afecta su reputación.</li>
+`}<li>El dueño debe respetar las reservas hechas por la app. Si cancela una, el jugador recibe la devolución completa.</li>
 <li>Las fotos que sube el dueño deben ser de sus propias canchas y no pueden mostrar a personas identificables sin su autorización. El dueño autoriza a Cancheros a mostrarlas en la plataforma.</li>
 <li>El dueño trata los datos de los jugadores que recibe (nombre, celular) solo para atender la reserva, conforme a la Ley 1581 de 2012.</li>
 </ul>

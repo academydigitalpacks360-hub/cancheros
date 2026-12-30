@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, mensajeDe, type CanchaAgenda, type CobrosDueno, type Complejo, type FranjaAgenda, type Resumen } from './api';
 import { fechaISO, fechaLarga, hora, pesos, rango } from './formato';
-import { Aviso, Dialogo } from './ui';
+import { Aviso, Dialogo, useConfigApp } from './ui';
 
 const REFRESCO_MS = 30_000;
 
 /** Agenda del día: todas las canchas por hora, números del día y acciones por franja. */
 export function Agenda({ complejo, avisar, irACanchas }: { complejo: Complejo; avisar: (t: string) => void; irACanchas: () => void }) {
+  const gratis = useConfigApp()?.cobros_activos === false;
   const [fecha, setFecha] = useState(() => fechaISO(new Date()));
   const [canchas, setCanchas] = useState<CanchaAgenda[] | null>(null);
   const [resumen, setResumen] = useState<Resumen | null>(null);
@@ -79,8 +80,8 @@ export function Agenda({ complejo, avisar, irACanchas }: { complejo: Complejo; a
       {resumen && (
         <div className="kpis">
           <div className="kpi"><span>Ocupación</span><b>{resumen.ocupacion_pct} %</b><div className="barra"><i style={{ width: `${resumen.ocupacion_pct}%` }} /></div></div>
-          <div className="kpi"><span>Ingresos del día</span><b>{pesos(resumen.ingresos)}</b><small>Te quedan {pesos(resumen.neto)} después de la comisión</small></div>
-          <div className="kpi"><span>Reservas por la app</span><b>{resumen.reservas_app}</b><small>Comisión: {pesos(resumen.comision)}</small></div>
+          <div className="kpi"><span>Ingresos del día</span><b>{pesos(resumen.ingresos)}</b><small>{gratis ? 'Sin comisiones durante el lanzamiento' : <>Te quedan {pesos(resumen.neto)} después de la comisión</>}</small></div>
+          <div className="kpi"><span>Reservas por la app</span><b>{resumen.reservas_app}</b><small>{gratis ? 'Gratis' : <>Comisión: {pesos(resumen.comision)}</>}</small></div>
           <div className="kpi"><span>Reservas manuales</span><b>{resumen.reservas_manuales}</b><small>WhatsApp o teléfono, sin comisión</small></div>
         </div>
       )}
@@ -167,6 +168,7 @@ const PCTS = [10, 20, 30, 40, 50];
 const POR_TIPO: Record<string, number> = { F5: 10, F6: 12, F7: 14, F8: 16, F9: 18, F11: 22 };
 
 function AccionesFranja({ cancha, franja: f, cerrar, listo }: { cancha: CanchaAgenda; franja: FranjaAgenda; cerrar: () => void; listo: (m: string) => void }) {
+  const gratis = useConfigApp()?.cobros_activos === false;
   const [nombre, setNombre] = useState('');
   const [telefono, setTelefono] = useState('');
   const [pct, setPct] = useState(30);
@@ -240,7 +242,14 @@ function AccionesFranja({ cancha, franja: f, cerrar, listo }: { cancha: CanchaAg
             <div><span>Quién</span><b>{r.cliente || '—'}</b></div>
             <div><span>Cómo reservó</span><b>{r.origen === 'app' ? 'Por la app' : r.origen === 'manual' ? 'Registro manual' : 'Bloqueo'}</b></div>
             {r.origen !== 'bloqueo' && <div><span>Código</span><b>{r.codigo}</b></div>}
-            {r.origen === 'app' && <div><span>Pagado por la app</span><b>{pesos(r.pagado)}</b></div>}
+            {r.origen === 'app' && (gratis && !r.pagado
+              ? <div><span>Te paga en la cancha</span><b>{pesos(f.precio)}</b></div>
+              : <div><span>Pagado por la app</span><b>{pesos(r.pagado)}</b></div>)}
+            {r.origen === 'app' && r.reputacion && (
+              <div><span>Asistencia</span><b>{r.reputacion.partidos + r.reputacion.ausencias === 0
+                ? '🆕 Jugador nuevo'
+                : `${r.reputacion.ausencias ? '⚠️' : '✅'} Llegó a ${r.reputacion.partidos} de ${r.reputacion.partidos + r.reputacion.ausencias}`} · {r.reputacion.nivel_nombre}, {r.reputacion.puntos} pts</b></div>
+            )}
             {r.convocatoria && <div><span>Partido abierto</span><b>{r.convocatoria.aceptados} de {r.convocatoria.cupos} apuntados · {pesos(r.convocatoria.aporte)} c/u</b></div>}
           </div>
           {f.estado === 'en_pago' && <Aviso tipo="info" texto="Un jugador está pagando esta franja. Si no paga en 10 minutos, se libera sola." />}
